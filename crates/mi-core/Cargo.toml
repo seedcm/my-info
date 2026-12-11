@@ -1,0 +1,18 @@
+[package]
+name = "mi-core"
+description = "Cross-platform system and hardware inventory engine for my-info"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["system-information", "hardware", "cli", "cross-platform", "diagnostics"]
+categories = ["command-line-utilities", "hardware-support"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

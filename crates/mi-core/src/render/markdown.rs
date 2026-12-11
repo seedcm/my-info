@@ -1,0 +1,65 @@
+//! Markdown output suitable for reports and issue comments.
+
+use super::view::View;
+
+pub fn render(view: &View) -> String {
+    let mut output = String::new();
+    output.push_str(&format!("# {}\n\n", view.title));
+    for line in &view.subtitle {
+        output.push_str(&format!("_{line}_  \n"));
+    }
+    output.push('\n');
+
+    for section in &view.sections {
+        output.push_str(&format!("## {}\n\n", section.title));
+        for (label, value) in &section.fields {
+            output.push_str(&format!("- **{label}**: {}\n", escape(value)));
+        }
+        if !section.fields.is_empty() {
+            output.push('\n');
+        }
+        for table in &section.tables {
+            if let Some(title) = &table.title {
+                output.push_str(&format!("**{title}**\n\n"));
+            }
+            if table.rows.is_empty() {
+                continue;
+            }
+            output.push_str(&format!(
+                "| {} |\n",
+                table
+                    .columns
+                    .iter()
+                    .map(|column| escape(column))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            ));
+            output.push_str(&format!(
+                "|{}|\n",
+                vec!["---"; table.columns.len()].join("|")
+            ));
+            for row in &table.rows {
+                let cells: Vec<String> = (0..table.columns.len())
+                    .map(|index| escape(row.get(index).map(String::as_str).unwrap_or("")))
+                    .collect();
+                output.push_str(&format!("| {} |\n", cells.join(" | ")));
+            }
+            output.push('\n');
+        }
+        for message in &section.messages {
+            output.push_str(&format!("> {}\n\n", escape(message)));
+        }
+    }
+
+    if !view.notes.is_empty() {
+        output.push_str("## Notes\n\n");
+        for note in &view.notes {
+            output.push_str(&format!("- {}\n", escape(note)));
+        }
+    }
+    output
+}
+
+fn escape(value: &str) -> String {
+    value.replace('|', "\\|").replace('\n', " ")
+}

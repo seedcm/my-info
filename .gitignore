@@ -1,0 +1,34 @@
+# Build output
+/target
+**/*.rs.bk
+
+# Local runtime data and exported reports
+/mi
+/mi.json
+/reports/
+*.report.json
+*.report.csv
+*.report.md
+*.report.html
+*.local.*
+
+# Secrets and environment
+.env
+.env.*
+*.pem
+*.key
+*.p12
+token.txt
+service.env
+.cargo/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log

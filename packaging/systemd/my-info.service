@@ -1,0 +1,29 @@
+[Unit]
+Description=my-info local API and dashboard
+Documentation=https://github.com/seedcm/my-info
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/mi serve --bind 127.0.0.1 --port 8787
+WorkingDirectory=%h
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+Environment=RUST_BACKTRACE=0
+# Optional: put MI_API_TOKEN=... in this file for a token-protected service.
+EnvironmentFile=-%h/.config/my-info/service.env
+
+[Install]
+WantedBy=default.target

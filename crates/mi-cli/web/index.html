@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>my-info</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">mi</span>
+      <span class="brand-name">my-info</span>
+      <span id="mode-badge" class="badge hidden">window</span>
+    </div>
+    <div class="top-actions">
+      <span id="status" class="status" title="connection status"><span class="dot"></span><span id="status-text">loading</span></span>
+      <button id="refresh-button" class="button" type="button" title="Refresh interval">2s</button>
+      <button id="theme-button" class="button icon-button" type="button" aria-label="Toggle theme">◐</button>
+      <button id="copy-button" class="button icon-button" type="button" aria-label="Copy JSON" title="Copy current data as JSON">⧉</button>
+    </div>
+  </header>
+  <div class="layout">
+    <nav id="sidebar" class="sidebar" aria-label="Sections">
+      <button class="nav-item active" type="button" data-panel="overview"><span class="nav-icon">◉</span><span>Overview</span></button>
+      <button class="nav-item" type="button" data-panel="system"><span class="nav-icon">▤</span><span>System</span></button>
+      <button class="nav-item" type="button" data-panel="cpu"><span class="nav-icon">▦</span><span>CPU</span></button>
+      <button class="nav-item" type="button" data-panel="memory"><span class="nav-icon">▥</span><span>Memory</span></button>
+      <button class="nav-item" type="button" data-panel="gpu"><span class="nav-icon">◨</span><span>GPU</span></button>
+      <button class="nav-item" type="button" data-panel="disk"><span class="nav-icon">▣</span><span>Disks</span></button>
+      <button class="nav-item" type="button" data-panel="network"><span class="nav-icon">⌁</span><span>Network</span></button>
+      <button class="nav-item" type="button" data-panel="display"><span class="nav-icon">▭</span><span>Displays</span></button>
+      <button class="nav-item" type="button" data-panel="sensor"><span class="nav-icon">🌡</span><span>Sensors</span></button>
+      <button class="nav-item" type="button" data-panel="battery"><span class="nav-icon">▮</span><span>Battery</span></button>
+      <button class="nav-item" type="button" data-panel="device"><span class="nav-icon">⚙</span><span>Devices</span></button>
+      <button class="nav-item" type="button" data-panel="driver"><span class="nav-icon">⛭</span><span>Drivers</span></button>
+      <button class="nav-item" type="button" data-panel="problem"><span class="nav-icon">⚠</span><span>Problems</span><span id="problem-count" class="nav-count hidden">0</span></button>
+      <button class="nav-item" type="button" data-panel="health"><span class="nav-icon">✚</span><span>Health</span></button>
+    </nav>
+    <main id="main" class="main">
+      <div id="error" class="error hidden" role="alert"></div>
+      <div id="content" class="content"><div class="loading">Collecting information…</div></div>
+      <footer class="footer"><span id="footer-meta"></span><span>Local data only · no telemetry</span></footer>
+    </main>
+  </div>
+</div>
+<div id="token-dialog" class="dialog-backdrop hidden">
+  <form id="token-form" class="dialog">
+    <h2>API token required</h2>
+    <p>The server is bound to a non-loopback address. Enter the token printed when it started.</p>
+    <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="token">
+    <div class="dialog-actions"><button class="button primary" type="submit">Connect</button></div>
+  </form>
+</div>
+<script src="/app.js" defer></script>
+</body>
+</html>

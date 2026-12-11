@@ -1,0 +1,182 @@
+//! End-to-end tests for the mi binary.
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+fn mi() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mi"));
+    command.env("NO_COLOR", "1");
+    command.env("MI_CONFIG", "");
+    command
+}
+
+fn run(args: &[&str]) -> Output {
+    mi().args(args).output().expect("failed to run mi")
+}
+
+fn run_json(args: &[&str]) -> Value {
+    let output = run(args);
+    assert!(
+        output.status.success(),
+        "mi {args:?} failed: {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "invalid JSON from mi {args:?}: {error}\n{}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    })
+}
+
+fn temp_path(name: &str) -> PathBuf {
+    let unique = format!(
+        "mi-test-{}-{}-{name}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    std::env::temp_dir().join(unique)
+}
+
+#[test]
+fn version_and_help_work_without_config() {
+    let output = run(&["version"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("my-info"));
+    assert!(text.contains("mi.report/v1"));
+
+    let output = run(&["help"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("Usage"));
+    assert!(text.contains("MAIN parameters"));
+}
+
+#[test]
+fn summary_is_valid_json() {
+    let value = run_json(&["-j", "--no-config"]);
+    assert_eq!(value["schema"], "mi.report/v1");
+    assert_eq!(value["schema_version"], 1);
+    assert!(
+        value["generated_at"]
+            .as_str()
+            .is_some_and(|text| text.ends_with('Z'))
+    );
+    assert!(value["platform"]["family"].is_string());
+    assert_eq!(value["level"], "brief");
+    let sections = value["sections"].as_array().unwrap();
+    assert!(sections.iter().any(|section| section == "system"));
+    assert!(sections.iter().any(|section| section == "problem"));
+    assert!(!sections.iter().any(|section| section == "device"));
+}
+
+#[test]
+fn cpu_json_only_contains_cpu() {
+    let value = run_json(&["cpu", "j", "--no-config"]);
+    assert!(value["cpu"].is_object());
+    assert!(value["system"].is_null());
+    assert_eq!(value["sections"], serde_json::json!(["cpu"]));
+    assert!(
+        value["cpu"]["logical_cores"]
+            .as_u64()
+            .is_some_and(|cores| cores >= 1)
+    );
+}
+
+#[test]
+fn sections_option_and_device_json() {
+    let value = run_json(&["--sections", "cpu,memory", "-j", "--no-config"]);
+    assert!(value["cpu"].is_object());
+    assert!(value["memory"].is_object());
+    assert!(value["system"].is_null());
+
+    let value = run_json(&["device", "j", "--no-config"]);
+    assert!(value["devices"].is_array());
+    for device in value["devices"].as_array().unwrap() {
+        assert!(device["id"].is_string());
+        assert!(device["bus"].is_string());
+        assert!(device["status"].is_string());
+    }
+}
+
+#[test]
+fn problems_have_severities() {
+    let value = run_json(&["problem", "j", "--no-config"]);
+    assert!(value["problems"].is_array());
+    for problem in value["problems"].as_array().unwrap() {
+        assert!(problem["code"].is_string());
+        assert!(matches!(
+            problem["severity"].as_str(),
+            Some("info" | "warning" | "critical")
+        ));
+    }
+}
+
+#[test]
+fn export_infers_json_from_extension() {
+    let path = temp_path("report.json");
+    let output = run(&["export", "--no-config", "-q", "-o", path.to_str().unwrap()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    let value: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["schema"], "mi.report/v1");
+    assert!(value["sections"].is_array());
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn config_init_and_show() {
+    let path = temp_path("config.json");
+    let output = run(&["config", "--init", "--config", path.to_str().unwrap()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    let value: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["privacy"], "standard");
+    assert!(value.get("token").is_none());
+
+    let output = run(&["config", "-j", "--config", path.to_str().unwrap()]);
+    assert!(output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["server"]["token"], "<unset>");
+    assert_eq!(value["privacy"], "standard");
+
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn caps_json_lists_sections() {
+    let value = run_json(&["caps", "-j", "--no-config"]);
+    assert!(value["platform"]["backend"].is_string());
+    assert!(
+        value["sections"]
+            .as_array()
+            .is_some_and(|sections| !sections.is_empty())
+    );
+    assert!(
+        value["features"]
+            .as_array()
+            .is_some_and(|features| features.iter().any(|feature| feature == "json"))
+    );
+}
+
+#[test]
+fn invalid_usage_exits_two() {
+    let output = run(&["definitely-not-a-command"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!output.stderr.is_empty());
+}
