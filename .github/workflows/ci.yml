@@ -35,6 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: bash -n install.sh scripts/*.sh
       - run: bash scripts/smoke.sh
 
   cross-check:

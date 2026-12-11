@@ -68,7 +68,7 @@ mi --version
 ./install.sh --uninstall
 ```
 
-Gitee 镜像（如果可用）：
+Gitee 镜像（创建空仓库后可用 `scripts/gitee-push.sh` 推送）：
 
 ```bash
 git clone https://gitee.com/seedcm/my-info.git

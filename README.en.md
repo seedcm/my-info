@@ -70,7 +70,7 @@ Or use the installer (no root):
 ./install.sh --uninstall
 ```
 
-Gitee mirror (when available):
+Gitee mirror (after creating an empty repository, use `scripts/gitee-push.sh`):
 
 ```bash
 git clone https://gitee.com/seedcm/my-info.git
