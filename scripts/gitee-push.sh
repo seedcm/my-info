@@ -8,7 +8,9 @@ TOKEN=${GITEE_TOKEN:-}
 PRIVATE=${GITEE_PRIVATE:-false}
 API="https://gitee.com/api/v5"
 URL="https://gitee.com/$OWNER/$REPO"
-SSH_REMOTE="git@gitee.com:$OWNER/$REPO.git"
+SSH_USER="git"
+SSH_HOST="gitee.com"
+SSH_REMOTE="$SSH_USER@$SSH_HOST:$OWNER/$REPO.git"
 
 die() {
     echo "error: $*" >&2
