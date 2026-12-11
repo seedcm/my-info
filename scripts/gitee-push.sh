@@ -17,6 +17,22 @@ die() {
     exit 1
 }
 
+case "$OWNER" in
+    ""|*[!A-Za-z0-9._-]*) die "invalid GITEE_OWNER" ;;
+esac
+case "$REPO" in
+    ""|*[!A-Za-z0-9._-]*) die "invalid GITEE_REPO" ;;
+esac
+case "$PRIVATE" in
+    true|false) ;;
+    *) die "GITEE_PRIVATE must be true or false" ;;
+esac
+if [ -n "$TOKEN" ]; then
+    case "$TOKEN" in
+        *[!A-Za-z0-9_-]*) die "GITEE_TOKEN contains unexpected characters" ;;
+    esac
+fi
+
 command -v git >/dev/null 2>&1 || die "git is required"
 command -v curl >/dev/null 2>&1 || die "curl is required"
 
@@ -27,7 +43,7 @@ if ! git remote get-url gitee >/dev/null 2>&1; then
 fi
 
 if [ -z "$TOKEN" ]; then
-    if git ls-remote --exit-code gitee >/dev/null 2>&1; then
+    if git ls-remote gitee >/dev/null 2>&1; then
         echo "Pushing to existing Gitee repository ..."
         git push gitee HEAD:main
         echo "Pushed: $URL"
