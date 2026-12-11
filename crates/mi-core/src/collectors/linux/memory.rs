@@ -36,7 +36,8 @@ fn collect(ctx: &Context) -> Option<MemoryInfo> {
     }
     let free = values.get("memfree").copied().unwrap_or(0);
     let buffers = values.get("buffers").copied().unwrap_or(0);
-    let cached = values.get("cached").copied().unwrap_or(0);
+    let cached = values.get("cached").copied().unwrap_or(0)
+        + values.get("sreclaimable").copied().unwrap_or(0);
     let available = values
         .get("memavailable")
         .copied()

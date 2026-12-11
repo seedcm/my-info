@@ -50,6 +50,7 @@ pub struct ServeOptions {
 pub struct ReadyInfo {
     pub url: String,
     pub token: Option<String>,
+    pub generated_token: bool,
 }
 
 struct State {
@@ -156,6 +157,7 @@ where
     let ready = ReadyInfo {
         url,
         token: state.token.clone(),
+        generated_token,
     };
     on_ready(&ready);
 
@@ -322,9 +324,7 @@ fn handle_connection(mut stream: TcpStream, state: &State) {
     }
     let extra = cors_headers(&request, state);
 
-    if (request.path.starts_with("/api/") || request.path == "/healthz")
-        && !rate_allowed(state, peer)
-    {
+    if request.path.starts_with("/api/") && !rate_allowed(state, peer) {
         let body = api_error("rate limit exceeded");
         let headers = merge_headers(&extra, &[("Retry-After", "60")]);
         let _ = write_response(
@@ -391,8 +391,14 @@ fn handle_connection(mut stream: TcpStream, state: &State) {
     }
 }
 
-fn sanitized_path(path: &str) -> &str {
-    path.split('?').next().unwrap_or(path)
+fn sanitized_path(path: &str) -> String {
+    path.split('?')
+        .next()
+        .unwrap_or(path)
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(200)
+        .collect()
 }
 
 #[derive(Debug)]
@@ -965,6 +971,10 @@ fn prometheus(report: &Report) -> String {
 }
 
 fn escape_label(value: &str) -> String {
+    let value: String = value
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")

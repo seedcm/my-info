@@ -40,6 +40,7 @@ pub fn render(view: &View, options: &RenderOptions, plain: bool) -> String {
         output.push_str(&paint(color, BOLD, "Notes"));
         output.push('\n');
         for note in &view.notes {
+            let note = util::sanitize_line(note);
             output.push_str(&format!("  - {note}\n"));
         }
     }
@@ -78,10 +79,11 @@ fn render_section(
     for (label, value) in &section.fields {
         let padding = " ".repeat(label_width.saturating_sub(label.chars().count()));
         let label = format!("{label}{padding}");
+        let value = util::sanitize_line(value);
         output.push_str(&format!(
             "{}  {}\n",
             paint(color, DIM, &label),
-            paint_value(color, value)
+            paint_value(color, &value)
         ));
     }
 
@@ -90,7 +92,8 @@ fn render_section(
     }
 
     for message in &section.messages {
-        output.push_str(&format!("  {}\n", paint(color, DIM, message)));
+        let message = util::sanitize_line(message);
+        output.push_str(&format!("  {}\n", paint(color, DIM, &message)));
     }
 }
 
@@ -161,7 +164,7 @@ fn render_table(
 }
 
 fn cell(value: &str, width: usize) -> String {
-    util::truncate_chars(value.trim(), width)
+    util::truncate_chars(&util::sanitize_line(value), width)
 }
 
 fn pad(value: String, width: usize) -> String {

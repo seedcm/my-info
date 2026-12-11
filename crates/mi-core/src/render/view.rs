@@ -13,6 +13,7 @@ pub struct View {
     pub subtitle: Vec<String>,
     pub sections: Vec<SectionView>,
     pub notes: Vec<String>,
+    pub quiet: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -63,6 +64,7 @@ pub fn build(report: &Report, options: &RenderOptions) -> View {
         } else {
             report.notes.clone()
         },
+        quiet: options.quiet,
     };
 
     let requested: Vec<&str> = report.sections.iter().map(String::as_str).collect();
@@ -83,7 +85,31 @@ pub fn build(report: &Report, options: &RenderOptions) -> View {
             ..SectionView::default()
         });
     }
+    sanitize_view(&mut view);
     view
+}
+
+/// Neutralise terminal/control characters in values coming from hardware,
+/// filesystem paths or the kernel before any renderer sees them.
+fn sanitize_view(view: &mut View) {
+    for section in &mut view.sections {
+        for (_, value) in &mut section.fields {
+            *value = util::sanitize_line(value);
+        }
+        for table in &mut section.tables {
+            for row in &mut table.rows {
+                for cell in row {
+                    *cell = util::sanitize_line(cell);
+                }
+            }
+        }
+        for message in &mut section.messages {
+            *message = util::sanitize_line(message);
+        }
+    }
+    for note in &mut view.notes {
+        *note = util::sanitize_line(note);
+    }
 }
 
 fn row_limit(reported: &str, requested: Level) -> usize {
@@ -114,7 +140,7 @@ fn build_section(
         "memory" => build_memory(report, &mut section, limit),
         "gpu" => build_gpu(report, &mut section, limit),
         "disk" => build_disks(report, &mut section, limit),
-        "network" => build_network(report, &mut section, limit),
+        "network" => build_network(report, &mut section, options, limit),
         "display" => build_displays(report, &mut section, limit),
         "sensor" => build_sensors(report, &mut section, limit),
         "battery" => build_battery(report, &mut section, limit),
@@ -202,6 +228,11 @@ fn build_cpu(report: &Report, section: &mut SectionView, limit: usize) {
         "Usage",
         cpu.usage_percent.map(|value| format!("{value:.1}%")),
     );
+    if cpu.usage_percent.is_none() {
+        section
+            .messages
+            .push("CPU utilisation is not available (sampling may be disabled).".to_string());
+    }
     field(
         section,
         "Load average",
@@ -447,18 +478,6 @@ fn build_disks(report: &Report, section: &mut SectionView, limit: usize) {
         .disks
         .iter()
         .map(|disk| {
-            let mounts = disk
-                .mountpoints
-                .iter()
-                .map(|mount| {
-                    let usage = mount
-                        .percent_used
-                        .map(|value| format!(" ({value:.0}%)"))
-                        .unwrap_or_default();
-                    format!("{}{}", mount.mount_point, usage)
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
             vec![
                 disk.name.clone(),
                 disk.model.clone().unwrap_or_else(|| "-".to_string()),
@@ -466,7 +485,6 @@ fn build_disks(report: &Report, section: &mut SectionView, limit: usize) {
                     .map(util::format_bytes)
                     .unwrap_or_else(|| "-".to_string()),
                 disk.kind.clone(),
-                mounts,
                 disk.health.clone().unwrap_or_else(|| "-".to_string()),
             ]
         })
@@ -478,7 +496,6 @@ fn build_disks(report: &Report, section: &mut SectionView, limit: usize) {
             "Model".to_string(),
             "Size".to_string(),
             "Type".to_string(),
-            "Mounts".to_string(),
             "Health".to_string(),
         ],
         rows,
@@ -486,84 +503,104 @@ fn build_disks(report: &Report, section: &mut SectionView, limit: usize) {
     truncate_table(&mut table, section, limit);
     section.tables.push(table);
 
-    if limit > 200 {
-        let mut rows = Vec::new();
-        for disk in &report.disks {
-            for mount in &disk.mountpoints {
-                rows.push(vec![
-                    disk.name.clone(),
-                    mount.mount_point.clone(),
-                    mount.fs_type.clone(),
-                    mount
-                        .total_bytes
-                        .map(util::format_bytes)
-                        .unwrap_or_else(|| "-".to_string()),
-                    mount
-                        .free_bytes
-                        .map(util::format_bytes)
-                        .unwrap_or_else(|| "-".to_string()),
-                    mount
-                        .percent_used
-                        .map(|value| format!("{value:.0}%"))
-                        .unwrap_or_else(|| "-".to_string()),
-                ]);
-            }
+    let mut rows = Vec::new();
+    for disk in &report.disks {
+        for mount in &disk.mountpoints {
+            rows.push(vec![
+                disk.name.clone(),
+                mount.mount_point.clone(),
+                mount.fs_type.clone(),
+                mount
+                    .total_bytes
+                    .map(util::format_bytes)
+                    .unwrap_or_else(|| "-".to_string()),
+                mount
+                    .free_bytes
+                    .map(util::format_bytes)
+                    .unwrap_or_else(|| "-".to_string()),
+                mount
+                    .percent_used
+                    .map(|value| format!("{value:.0}%"))
+                    .unwrap_or_else(|| "-".to_string()),
+            ]);
         }
-        if !rows.is_empty() {
-            section.tables.push(TableView {
-                title: Some("Mounts".to_string()),
-                columns: vec![
-                    "Disk".to_string(),
-                    "Mount".to_string(),
-                    "FS".to_string(),
-                    "Total".to_string(),
-                    "Free".to_string(),
-                    "Used".to_string(),
-                ],
-                rows,
-            });
-        }
+    }
+    if !rows.is_empty() {
+        let mut table = TableView {
+            title: Some("Mounts".to_string()),
+            columns: vec![
+                "Disk".to_string(),
+                "Mount".to_string(),
+                "FS".to_string(),
+                "Total".to_string(),
+                "Free".to_string(),
+                "Used".to_string(),
+            ],
+            rows,
+        };
+        // The default summary is deliberately short, but showing only the
+        // first three mounts hides useful filesystems such as /boot or /DATA.
+        let mount_limit = if limit == 3 { 8 } else { limit };
+        truncate_table(&mut table, section, mount_limit);
+        section.tables.push(table);
     }
 }
 
-fn build_network(report: &Report, section: &mut SectionView, limit: usize) {
+fn build_network(
+    report: &Report,
+    section: &mut SectionView,
+    options: &RenderOptions,
+    limit: usize,
+) {
     if report.networks.is_empty() {
         section
             .messages
             .push("Network information is not available.".to_string());
         return;
     }
-    let rows = report
-        .networks
-        .iter()
-        .map(|network| {
-            vec![
-                network.name.clone(),
-                network.state.clone(),
-                network.kind.clone(),
-                network.ipv4.join(", "),
-                network.mac.clone().unwrap_or_else(|| "-".to_string()),
+    let detailed = Level::from_name(&report.level)
+        .unwrap_or(options.level)
+        .at_least(Level::Detail);
+    let mut rows = Vec::new();
+    for network in &report.networks {
+        let mut row = vec![
+            network.name.clone(),
+            network.state.clone(),
+            network.kind.clone(),
+            network.ipv4.join(", "),
+            network.mac.clone().unwrap_or_else(|| "-".to_string()),
+        ];
+        if detailed {
+            row.extend([
+                network.ipv6.join(", "),
                 network
                     .speed_mbps
                     .map(|value| format!("{value} Mbps"))
                     .unwrap_or_else(|| "-".to_string()),
                 util::format_bytes(network.rx_bytes),
                 util::format_bytes(network.tx_bytes),
-            ]
-        })
-        .collect();
-    let mut table = TableView {
-        title: None,
-        columns: vec![
-            "Interface".to_string(),
-            "State".to_string(),
-            "Type".to_string(),
-            "IPv4".to_string(),
-            "MAC".to_string(),
+            ]);
+        }
+        rows.push(row);
+    }
+    let mut columns = vec![
+        "Interface".to_string(),
+        "State".to_string(),
+        "Type".to_string(),
+        "IPv4".to_string(),
+        "MAC".to_string(),
+    ];
+    if detailed {
+        columns.extend([
+            "IPv6".to_string(),
             "Speed".to_string(),
             "RX".to_string(),
             "TX".to_string(),
-        ],
+        ]);
+    }
+    let mut table = TableView {
+        title: None,
+        columns,
         rows,
     };
     truncate_table(&mut table, section, limit);
@@ -795,18 +832,18 @@ fn build_devices(
                 .any(|cell| util::contains_ignore_case(cell, filter))
         });
     }
-    let total = rows.len();
+    if rows.is_empty() {
+        section
+            .messages
+            .push("No devices match the filter.".to_string());
+        return;
+    }
     let mut table = TableView {
         title: None,
         columns,
         rows,
     };
     truncate_table(&mut table, section, limit);
-    if total > limit && limit != usize::MAX {
-        section.messages.push(format!(
-            "Showing {limit} of {total} devices; use -d or --level detail for all."
-        ));
-    }
     section.tables.push(table);
 }
 
@@ -841,6 +878,12 @@ fn build_drivers(
             row.iter()
                 .any(|cell| util::contains_ignore_case(cell, filter))
         });
+    }
+    if rows.is_empty() {
+        section
+            .messages
+            .push("No drivers match the filter.".to_string());
+        return;
     }
     let mut table = TableView {
         title: None,
@@ -886,6 +929,12 @@ fn build_problems(
             row.iter()
                 .any(|cell| util::contains_ignore_case(cell, filter))
         });
+    }
+    if rows.is_empty() {
+        section
+            .messages
+            .push("No problems match the filter.".to_string());
+        return;
     }
     let mut table = TableView {
         title: None,
@@ -981,6 +1030,39 @@ mod tests {
         assert_eq!(view.sections[0].key, "system");
         assert_eq!(view.sections[1].key, "problem");
         assert!(view.sections[1].tables[0].rows.len() == 1);
+    }
+
+    #[test]
+    fn quiet_markdown_has_no_headings() {
+        let report = Report {
+            sections: vec!["system".to_string()],
+            system: Some(SystemInfo::default()),
+            ..Report::default()
+        };
+        let options = RenderOptions {
+            quiet: true,
+            ..RenderOptions::default()
+        };
+        let view = build(&report, &options);
+        let markdown = crate::render::markdown::render(&view);
+        assert!(!markdown.contains("# my-info"));
+        assert!(!markdown.contains("## "));
+    }
+
+    #[test]
+    fn strips_terminal_control_characters() {
+        let report = Report {
+            sections: vec!["system".to_string()],
+            system: Some(SystemInfo {
+                name: Some("\u{1b}[31mEVIL\u{1b}[0m".to_string()),
+                ..SystemInfo::default()
+            }),
+            ..Report::default()
+        };
+        let view = build(&report, &RenderOptions::default());
+        let value = &view.sections[0].fields[0].1;
+        assert!(!value.contains('\u{1b}'), "{value:?}");
+        assert!(value.contains("EVIL"));
     }
 
     #[test]

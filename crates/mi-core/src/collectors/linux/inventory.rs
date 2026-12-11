@@ -190,8 +190,30 @@ pub fn mounts(ctx: &Context) -> Arc<Vec<MountEntry>> {
 }
 
 /// Cached, non-fatal filesystem usage from `df`.
+///
+/// A plain `df -P -k` omits some bind mounts (for example btrfs subvolume
+/// bind mounts). For real mounts that are missing, a second `df` call is
+/// made with the mount points as explicit arguments.
 pub fn disk_usage(ctx: &Context) -> Arc<Vec<DfEntry>> {
-    ctx.cached("linux.df", query_df)
+    ctx.cached("linux.df", || {
+        let mut entries = query_df();
+        let present: std::collections::HashSet<String> = entries
+            .iter()
+            .map(|entry| entry.mount_point.clone())
+            .collect();
+        let missing: Vec<String> = mounts(ctx)
+            .iter()
+            .filter(|mount| !util::is_pseudo_fs(&mount.fs_type))
+            .filter(|mount| !present.contains(&mount.mount_point))
+            .map(|mount| mount.mount_point.clone())
+            .collect();
+        for chunk in missing.chunks(32) {
+            entries.extend(query_df_paths(chunk));
+        }
+        entries.sort_by(|left, right| left.mount_point.cmp(&right.mount_point));
+        entries.dedup_by(|left, right| left.mount_point == right.mount_point);
+        entries
+    })
 }
 
 /// Cached PCI inventory.
@@ -207,14 +229,14 @@ pub fn usb_devices(ctx: &Context) -> Arc<Vec<UsbDevice>> {
 /// Cached platform bus devices.
 pub fn platform_devices(ctx: &Context) -> Arc<Vec<PlatformDevice>> {
     ctx.cached("linux.platform", || {
-        read_platform(ctx, "/sys/bus/platform/devices", "platform", 80)
+        read_platform(ctx, "/sys/bus/platform/devices", "platform", usize::MAX)
     })
 }
 
 /// Cached ACPI devices.
 pub fn acpi_devices(ctx: &Context) -> Arc<Vec<PlatformDevice>> {
     ctx.cached("linux.acpi", || {
-        read_platform(ctx, "/sys/bus/acpi/devices", "acpi", 80)
+        read_platform(ctx, "/sys/bus/acpi/devices", "acpi", usize::MAX)
     })
 }
 
@@ -319,7 +341,6 @@ pub fn ohos_parameters(ctx: &Context) -> Arc<HashMap<String, String>> {
 }
 
 /// Run a fixed, read-only helper command. No shell and no user input is used.
-#[cfg(any(target_os = "android", target_env = "ohos"))]
 pub fn run_command(program: &str, args: &[&str]) -> Option<String> {
     let output = Command::new(program)
         .args(args)
@@ -358,8 +379,17 @@ fn parse_mounts(text: &str) -> Vec<MountEntry> {
 }
 
 fn query_df() -> Vec<DfEntry> {
+    query_df_command(&[])
+}
+
+fn query_df_paths(paths: &[String]) -> Vec<DfEntry> {
+    query_df_command(paths)
+}
+
+fn query_df_command(paths: &[String]) -> Vec<DfEntry> {
     let output = Command::new("df")
         .args(["-P", "-k"])
+        .args(paths)
         .env("LC_ALL", "C")
         .env("LANG", "C")
         .stdin(Stdio::null())
@@ -371,6 +401,7 @@ fn query_df() -> Vec<DfEntry> {
         }
         _ => match Command::new("df")
             .arg("-k")
+            .args(paths)
             .env("LC_ALL", "C")
             .env("LANG", "C")
             .stdin(Stdio::null())

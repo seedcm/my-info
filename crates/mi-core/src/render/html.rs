@@ -9,13 +9,17 @@ pub fn render(view: &View) -> String {
     output.push_str("<title>my-info report</title>\n<style>");
     output.push_str(CSS);
     output.push_str("</style>\n</head>\n<body>\n<main>\n");
-    output.push_str(&format!("<h1>{}</h1>\n", escape(&view.title)));
-    for line in &view.subtitle {
-        output.push_str(&format!("<p class=\"sub\">{}</p>\n", escape(line)));
+    if !view.quiet {
+        output.push_str(&format!("<h1>{}</h1>\n", escape(&view.title)));
+        for line in &view.subtitle {
+            output.push_str(&format!("<p class=\"sub\">{}</p>\n", escape(line)));
+        }
     }
     for section in &view.sections {
         output.push_str("<section>\n");
-        output.push_str(&format!("<h2>{}</h2>\n", escape(&section.title)));
+        if !section.title.is_empty() {
+            output.push_str(&format!("<h2>{}</h2>\n", escape(&section.title)));
+        }
         if !section.fields.is_empty() {
             output.push_str("<dl>\n");
             for (label, value) in &section.fields {

@@ -86,7 +86,15 @@ fn show_report(args: &Args, settings: &Settings) -> Result<u8> {
     let format = resolve_format(args, settings)?;
     let options = render_options(args, settings, format);
     let request = build_request(args, settings);
+    let started = Instant::now();
     let report = Engine::collect(&request);
+    if args.verbose {
+        eprintln!(
+            "mi: collected {} section(s) in {} ms",
+            report.sections.len(),
+            started.elapsed().as_millis()
+        );
+    }
     let rendered = render::render(&report, format, &options)?;
     if let Some(path) = &args.output {
         write_file(path, &rendered, args.quiet)?;
@@ -103,7 +111,15 @@ fn export(args: &Args, settings: &Settings) -> Result<u8> {
     let format = resolve_format(args, settings)?;
     let options = render_options(args, settings, format);
     let request = build_request(args, settings);
+    let started = Instant::now();
     let report = Engine::collect(&request);
+    if args.verbose {
+        eprintln!(
+            "mi: collected {} section(s) in {} ms",
+            report.sections.len(),
+            started.elapsed().as_millis()
+        );
+    }
     let rendered = render::render(&report, format, &options)?;
     write_file(
         args.output.as_deref().unwrap_or(Path::new("-")),
@@ -170,7 +186,11 @@ fn serve(args: &Args, settings: &Settings, ui: bool) -> Result<u8> {
     let quiet = args.quiet;
     let result = server::run(options, |ready| {
         if quiet && !open {
-            println!("{}", with_token(&ready.url, ready.token.as_deref()));
+            if ready.generated_token {
+                println!("{}", with_token(&ready.url, ready.token.as_deref()));
+            } else {
+                println!("{}", ready.url);
+            }
         }
         if !open {
             return;
@@ -380,7 +400,7 @@ fn terminal_width() -> usize {
     std::env::var("COLUMNS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(100)
+        .unwrap_or(120)
         .clamp(40, 240)
 }
 

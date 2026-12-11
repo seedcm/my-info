@@ -4,14 +4,18 @@ use super::view::View;
 
 pub fn render(view: &View) -> String {
     let mut output = String::new();
-    output.push_str(&format!("# {}\n\n", view.title));
-    for line in &view.subtitle {
-        output.push_str(&format!("_{line}_  \n"));
+    if !view.quiet {
+        output.push_str(&format!("# {}\n\n", view.title));
+        for line in &view.subtitle {
+            output.push_str(&format!("_{line}_  \n"));
+        }
+        output.push('\n');
     }
-    output.push('\n');
 
     for section in &view.sections {
-        output.push_str(&format!("## {}\n\n", section.title));
+        if !section.title.is_empty() {
+            output.push_str(&format!("## {}\n\n", section.title));
+        }
         for (label, value) in &section.fields {
             output.push_str(&format!("- **{label}**: {}\n", escape(value)));
         }
@@ -61,5 +65,20 @@ pub fn render(view: &View) -> String {
 }
 
 fn escape(value: &str) -> String {
-    value.replace('|', "\\|").replace('\n', " ")
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('|', "\\|")
+        .replace('\n', " ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_markdown_and_html_metacharacters() {
+        assert_eq!(escape("a & <b> | c"), "a &amp; &lt;b&gt; \\| c");
+    }
 }

@@ -28,7 +28,7 @@ acknowledge reports within a few days and will coordinate disclosure after a fix
 
 - No outbound network requests and no telemetry.
 - Linux/Android/OpenHarmony collectors read `/proc` and `/sys` and call only fixed, read-only
-  helpers (`df`, `getprop`, `wm`, `param`). No shell is used.
+  helpers (`df`, `ip`, `getprop`, `wm`, `param`). No shell is used.
 - Windows uses one embedded, fixed PowerShell script via `-EncodedCommand`; no user input is
   interpolated, no shell, 25-second timeout.
 - The HTTP server binds to loopback by default; non-loopback binds require a token of at least

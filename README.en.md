@@ -36,7 +36,7 @@ mi ABCDEFG... abcdefg... -abcdefg...
 
 | Platform | Status | Backend | Notes |
 | --- | --- | --- | --- |
-| Linux | Complete | `/proc`, `/sys`, `df` | All mainstream distributions; no root required |
+| Linux | Complete | `/proc`, `/sys`, `df`, `ip` | All mainstream distributions; no root required |
 | Windows | Implemented | Fixed PowerShell/CIM script | Windows PowerShell 5.1+ with CIM/WMI |
 | Android | Buildable | `/proc`, `/sys`, `getprop`, `wm` | SELinux and the app sandbox restrict some paths |
 | OpenHarmony | Buildable | `/proc`, `/sys`, `param` | Some devices restrict `/sys`; run from a shell or native app |
@@ -179,16 +179,24 @@ mi [COMMAND] [MAIN...] [secondary...] [-flags...]
 | `--html` | HTML |
 | `--format <name>` | text, plain, json, csv, markdown, html |
 | `--level <name>` | brief, normal, detail, all |
+| `--sections <list>` | Select sections by name or letter |
+| `--privacy <mode>` | `standard` or `strict` |
+| `--color <mode>` | `auto`, `always` or `never` |
+| `--device-limit <n>` | Inventory device cap (1-5000) |
+| `--cpu-sample-ms <n>` | CPU utilisation sample window (0-2000) |
+| `--cache-ttl <ms>` | Server report cache TTL (0-60000) |
+| `--rate-limit <n>` | Requests/minute/IP |
 | `-b, --bind <ip>` | Bind address, default `127.0.0.1` |
 | `-p, --port <port>` | Port, default `8787`; `0` picks a free port |
 | `-t, --token <token>` | API token; required or generated for non-loopback binds |
 | `--allow-origin <origin>` | Explicit CORS origin (never `*`) |
-| `-i, --refresh <seconds>` | Watch/UI refresh interval |
+| `-i, --refresh <seconds>` | Watch/UI refresh interval; `0` disables UI auto refresh |
 | `-f, --filter <text>` | Filter device, driver and problem rows |
 | `-L, --limit <n>` | Limit inventory rows |
 | `-o, --output <path>` | Write a file; infer format from the extension |
 | `--panel <name>` | Dashboard panel, repeatable |
 | `--window-size <WxH>` | Dashboard window size |
+| `--title <text>` | Window title hint |
 | `--app / --no-app` | Try a Chromium app window |
 | `--open / --no-open` | Open a browser for serve/ui |
 | `--init` | Write a default configuration |
@@ -316,9 +324,10 @@ Default policy (`standard`):
 
 - No user names, e-mail addresses, Wi-Fi SSIDs, domains or browser data are collected.
 - The program makes no outbound network requests and sends no telemetry.
-- Only fixed, read-only local helpers are used: `df` on Linux/macOS, `getprop`/`wm` on
-  Android, `param` on OpenHarmony, and one encoded PowerShell script on Windows. No shell,
-  no interpolation of user input.
+- Only fixed, read-only local helpers are used: `df` and `ip` on
+  Linux/Android/OpenHarmony (`ip` supplies IPv4 address ownership and falls back to
+  `/proc` when unavailable), `getprop`/`wm` on Android, `param` on OpenHarmony, and one
+  encoded PowerShell script on Windows. No shell, no interpolation of user input.
 - `--reveal` prints a warning to stderr; the report's `privacy` field becomes `revealed`.
 - Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
@@ -350,7 +359,7 @@ crates/
     src/model.rs           stable Report structure
     src/engine.rs          request orchestration and sorting
     src/collectors/        Collector trait and platform registry
-      linux/               /proc, /sys, EDID, df, getprop/param
+      linux/               /proc, /sys, EDID, df, ip, getprop/param
       windows/             fixed PowerShell/CIM query and mapping
       fallback.rs          minimal report for other platforms
     src/render/            text / JSON / CSV / Markdown / HTML

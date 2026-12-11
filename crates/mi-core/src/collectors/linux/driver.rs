@@ -54,6 +54,10 @@ fn read_drivers(ctx: &Context) -> Vec<DriverInfo> {
         }
     }
 
+    for (name, version) in &modules {
+        seen.entry(name.clone()).or_insert((version.clone(), 0));
+    }
+
     for (name, (version, devices)) in seen {
         let is_module = modules.contains_key(&name);
         drivers.push(DriverInfo {

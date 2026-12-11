@@ -34,7 +34,7 @@ mi ABCDEFG... abcdefg... -abcdefg...
 
 | 平台 | 状态 | 后端 | 说明 |
 | --- | --- | --- | --- |
-| Linux | 完整 | `/proc`、`/sys`、`df` | 所有主流发行版；无需 root |
+| Linux | 完整 | `/proc`、`/sys`、`df`、`ip` | 所有主流发行版；无需 root |
 | Windows | 已实现 | PowerShell/CIM（固定脚本） | Windows PowerShell 5.1+；需 CIM/WMI |
 | Android | 可构建 | `/proc`、`/sys`、`getprop`、`wm` | SELinux 和应用沙箱会限制部分路径 |
 | OpenHarmony | 可构建 | `/proc`、`/sys`、`param` | 部分设备限制 `/sys`；通过 shell/原生方式运行 |
@@ -177,16 +177,24 @@ mi [COMMAND] [MAIN...] [secondary...] [-flags...]
 | `--html` | HTML |
 | `--format <name>` | text、plain、json、csv、markdown、html |
 | `--level <name>` | brief、normal、detail、all |
+| `--sections <list>` | 按名称或字母选择信息域 |
+| `--privacy <mode>` | `standard` 或 `strict` |
+| `--color <mode>` | `auto`、`always`、`never` |
+| `--device-limit <n>` | 设备清单上限（1-5000） |
+| `--cpu-sample-ms <n>` | CPU 使用率采样窗口（0-2000） |
+| `--cache-ttl <ms>` | 服务端报告缓存 TTL（0-60000） |
+| `--rate-limit <n>` | 每 IP 每分钟请求数 |
 | `-b, --bind <ip>` | 监听地址，默认 `127.0.0.1` |
 | `-p, --port <port>` | 端口，默认 `8787`；`0` 表示随机空闲端口 |
 | `-t, --token <token>` | API token；非回环地址必须提供或自动生成 |
 | `--allow-origin <origin>` | 明确的 CORS 来源（不能是 `*`） |
-| `-i, --refresh <seconds>` | watch/UI 刷新间隔 |
+| `-i, --refresh <seconds>` | watch/UI 刷新间隔；`0` 关闭 UI 自动刷新 |
 | `-f, --filter <text>` | 过滤设备、驱动、问题行 |
 | `-L, --limit <n>` | 限制设备清单条数 |
 | `-o, --output <path>` | 写入文件；按扩展名推断格式 |
 | `--panel <name>` | 指定 UI 面板，可重复 |
 | `--window-size <WxH>` | UI 窗口尺寸 |
+| `--title <text>` | 窗口标题提示 |
 | `--app / --no-app` | 尝试使用 Chromium 系应用窗口 |
 | `--open / --no-open` | serve/ui 是否打开浏览器 |
 | `--init` | 写入默认配置 |
@@ -313,7 +321,7 @@ mi ui --panel cpu --panel device
 
 - 不收集用户名、邮箱、Wi-Fi SSID、域名、浏览器数据。
 - 程序不发起任何出站网络请求，不上传遥测。
-- 运行时只调用固定、只读的本地辅助程序：Linux/macOS 的 `df`，Android 的 `getprop`/`wm`，OpenHarmony 的 `param`，Windows 的 PowerShell（固定编码脚本）。不经过 shell，不拼接用户输入。
+- 运行时只调用固定、只读的本地辅助程序：Linux/Android/OpenHarmony 的 `df` 和 `ip`（IPv4 地址；`ip` 缺失时回退到 `/proc`），Android 的 `getprop`/`wm`，OpenHarmony 的 `param`，Windows 的 PowerShell（固定编码脚本）。不经过 shell，不拼接用户输入。
 - `--reveal` 会在 stderr 打印警告；报告中的 `privacy` 字段会变为 `revealed`。
 - 发现安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
 
@@ -348,7 +356,7 @@ crates/
     src/model.rs           稳定的 Report 结构
     src/engine.rs          请求编排与排序
     src/collectors/        Collector trait、平台注册表
-      linux/               /proc、/sys、EDID、df、getprop/param
+      linux/               /proc、/sys、EDID、df、ip、getprop/param
       windows/             固定 PowerShell/CIM 查询与映射
       fallback.rs          其他平台的最小报告
     src/render/            text / JSON / CSV / Markdown / HTML

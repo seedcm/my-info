@@ -55,6 +55,11 @@ if [ "$UNINSTALL" -eq 1 ]; then
     exit 0
 fi
 
+if ! command -v cargo >/dev/null 2>&1 && [ -x "$HOME/.cargo/bin/cargo" ]; then
+    PATH="$HOME/.cargo/bin:$PATH"
+    export PATH
+fi
+
 if ! command -v cargo >/dev/null 2>&1; then
     echo "error: cargo was not found in PATH" >&2
     echo "Install Rust from https://rustup.rs/ and run this script again." >&2

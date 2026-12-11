@@ -109,15 +109,19 @@ fn read_hwmon(ctx: &Context, base: &str, chip: Option<&str>, sensors: &mut Vec<S
             "energy" => 1_000_000.0,
             _ => 1.0,
         };
+        let plausible = |value: f64| kind != "temperature" || (-40.0..=200.0).contains(&value);
         sensors.push(SensorInfo {
             kind: kind.to_string(),
             name: label,
             chip: chip.map(str::to_string),
             value,
             unit: unit.to_string(),
-            min: read_scaled(ctx, base, &format!("{prefix}{index}_min"), scale),
-            max: read_scaled(ctx, base, &format!("{prefix}{index}_max"), scale),
-            crit: read_scaled(ctx, base, &format!("{prefix}{index}_crit"), scale),
+            min: read_scaled(ctx, base, &format!("{prefix}{index}_min"), scale)
+                .filter(|value| plausible(*value)),
+            max: read_scaled(ctx, base, &format!("{prefix}{index}_max"), scale)
+                .filter(|value| plausible(*value)),
+            crit: read_scaled(ctx, base, &format!("{prefix}{index}_crit"), scale)
+                .filter(|value| plausible(*value)),
             source: Some("hwmon".to_string()),
         });
     }

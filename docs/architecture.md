@@ -39,7 +39,7 @@ my-info/
     src/time.rs              UTC ISO-8601 without chrono
     src/collectors/
       mod.rs                 Collector trait, registry, platform metadata
-      linux/                 /proc, /sys, EDID, df, getprop, param
+      linux/                 /proc, /sys, EDID, df, ip, getprop, param
       windows/               one fixed PowerShell/CIM query + mapping
       fallback.rs            minimal platform report
     src/render/
@@ -127,7 +127,8 @@ Sources:
   net/route, net/wireless, net/dev.
 - `/sys`: DMI, firmware/EFI, CPU topology and cpufreq, block devices, PCI, USB, platform,
   ACPI, DRM/EDID, hwmon, thermal, power_supply, network.
-- `df -P -k` for filesystem usage (one fixed read-only command).
+- `df -P -k` for filesystem usage, with one extra fixed call for bind mounts omitted by
+  the global listing.
 - `pci.ids`/`usb.ids` from the distribution for friendly names.
 
 Notable implementation details:
@@ -137,8 +138,9 @@ Notable implementation details:
 - USB interfaces are enumerated separately from devices so composite devices are represented
   correctly; unbound interfaces are reported.
 - EDID is parsed directly from the DRM connector; no external tool is used.
-- IPv4 local addresses come from fib_trie and are mapped to interfaces via `/proc/net/route`,
-  with a loopback fallback. IPv6 comes from `/proc/net/if_inet6`.
+- IPv4 addresses come from `ip -o -4 addr`; `/proc/net/fib_trie` plus `/proc/net/route`
+  is a fallback when `ip` is unavailable. fib_trie alone cannot distinguish two interfaces
+  on the same subnet, so the fallback is approximate. IPv6 comes from `/proc/net/if_inet6`.
 - Disk usage is mapped to sysfs block devices by mount source and partitions; LVM device
   mapper names are resolved with `canonicalize`.
 - Platform/ACPI devices are filtered in normal detail to avoid processor/bridge noise; detail
@@ -223,7 +225,7 @@ cookie.
 
 ## Testing
 
-- Unit tests cover parsers (meminfo, cpuinfo, mounts, df, fib_trie, routes, EDID), privacy,
+- Unit tests cover parsers (meminfo, cpuinfo, mounts, df, ip, fib_trie, routes, EDID), privacy,
   time, hwdb, args, HTTP helpers and renderers.
 - CLI integration tests spawn the binary and validate JSON, formats, config and exit codes.
 - Cross-target `cargo check --all-targets` validates Windows, Android and OpenHarmony code.

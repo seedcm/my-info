@@ -4,7 +4,7 @@
 
 | Platform | Backend | Status | Runtime requirements |
 | --- | --- | --- | --- |
-| Linux | `/proc`, `/sys`, `df`, `pci.ids` | Complete | Standard procfs/sysfs; no root |
+| Linux | `/proc`, `/sys`, `df`, `ip`, `pci.ids` | Complete | Standard procfs/sysfs; no root |
 | Windows | PowerShell/CIM | Implemented, cross-checked | Windows PowerShell 5.1+; CIM/WMI |
 | Android | `/proc`, `/sys`, `getprop`, `wm` | Buildable | Termux/native binary; SELinux limits |
 | OpenHarmony | `/proc`, `/sys`, `param` | Buildable | OHOS NDK; restricted `/sys` |
@@ -17,13 +17,14 @@
 - `/etc/os-release`, `/proc/sys/kernel/*`, DMI under `/sys/class/dmi/id`.
 - CPU topology/frequency under `/sys/devices/system/cpu`, caches, `/proc/stat` for usage.
 - Memory from `/proc/meminfo` and NUMA under `/sys/devices/system/node`.
-- Block devices from `/sys/block`, mounts from `/proc/mounts`, usage from `df -P -k`.
+- Block devices from `/sys/block`, mounts from `/proc/mounts`, usage from `df -P -k`;
+  bind mounts omitted by a plain `df` are queried explicitly.
 - PCI from `/sys/bus/pci/devices`, USB from `/sys/bus/usb/devices`, platform/ACPI buses.
 - DRM connectors and EDID from `/sys/class/drm`.
 - hwmon and thermal zones from `/sys/class/hwmon` and `/sys/class/thermal`.
 - Power supplies from `/sys/class/power_supply`.
-- Network from `/sys/class/net`, `/proc/net/route`, `/proc/net/fib_trie`,
-  `/proc/net/if_inet6` and `/proc/net/wireless`.
+- Network from `/sys/class/net`, `/proc/net/route`, `ip -o -4 addr`,
+  `/proc/net/fib_trie` (fallback), `/proc/net/if_inet6` and `/proc/net/wireless`.
 
 ### Permissions and quirks
 
@@ -31,8 +32,8 @@
   and fan controls are unavailable or intentionally not read.
 - In containers, DMI and some `/sys` trees are host-provided; the report notes container
   detection but does not try to escape the namespace.
-- Network filesystems can make `df` slow; it uses a single fixed invocation and can be
-  disabled only by running a section that does not need usage data.
+- Network filesystems can make `df` slow; it uses fixed invocations and can be skipped when
+  unavailable. Bind mounts omitted by a plain `df` are queried in one extra call.
 - Friendly PCI/USB names use the distribution databases:
   `/usr/share/hwdata/pci.ids`, `/usr/share/misc/pci.ids`, `/usr/share/pci.ids`;
   `/usr/share/hwdata/usb.ids`, `/usr/share/misc/usb.ids`, `/var/lib/usbutils/usb.ids`.

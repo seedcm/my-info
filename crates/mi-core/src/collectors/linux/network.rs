@@ -11,6 +11,7 @@ use crate::sections::Sections;
 use crate::util;
 
 use super::Collector;
+use super::inventory;
 
 pub struct NetworkCollector;
 
@@ -217,6 +218,16 @@ fn format_ipv4(value: u32) -> String {
 }
 
 fn ipv4_by_interface(ctx: &Context, routes: &[Route]) -> HashMap<String, Vec<String>> {
+    if let Some(text) = inventory::run_command("ip", &["-o", "-4", "addr", "show"]) {
+        let addresses = parse_ipv4_addresses(&text);
+        if !addresses.is_empty() {
+            return addresses;
+        }
+    }
+
+    // Fallback for systems without iproute2/toybox ip. fib_trie does not
+    // associate an address with an interface, so routes are used as a
+    // best-effort approximation when two interfaces share a subnet.
     let mut result: HashMap<String, Vec<String>> = HashMap::new();
     let Some(text) = ctx.read("/proc/net/fib_trie") else {
         return result;
@@ -246,6 +257,30 @@ fn ipv4_by_interface(ctx: &Context, routes: &[Route]) -> HashMap<String, Vec<Str
         };
         result
             .entry(route.interface.clone())
+            .or_default()
+            .push(address.to_string());
+    }
+    result.values_mut().for_each(|addresses| {
+        addresses.sort();
+        addresses.dedup();
+    });
+    result
+}
+
+fn parse_ipv4_addresses(text: &str) -> HashMap<String, Vec<String>> {
+    let mut result: HashMap<String, Vec<String>> = HashMap::new();
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 4 || fields.get(2) != Some(&"inet") {
+            continue;
+        }
+        let interface = fields[1].split('@').next().unwrap_or("");
+        let address = fields[3].split('/').next().unwrap_or("");
+        if interface.is_empty() || address.parse::<Ipv4Addr>().is_err() {
+            continue;
+        }
+        result
+            .entry(interface.to_string())
             .or_default()
             .push(address.to_string());
     }
@@ -322,9 +357,12 @@ fn parse_ipv6_hex(value: &str) -> Option<Ipv6Addr> {
 }
 
 fn wireless_info(ctx: &Context) -> BTreeMap<String, WirelessInfo> {
-    let Some(text) = ctx.read("/proc/net/wireless") else {
-        return BTreeMap::new();
-    };
+    ctx.read("/proc/net/wireless")
+        .map(|text| parse_wireless(&text))
+        .unwrap_or_default()
+}
+
+fn parse_wireless(text: &str) -> BTreeMap<String, WirelessInfo> {
     let mut result = BTreeMap::new();
     for line in text.lines().skip(2) {
         let Some((interface, rest)) = line.split_once(':') else {
@@ -339,10 +377,13 @@ fn wireless_info(ctx: &Context) -> BTreeMap<String, WirelessInfo> {
             interface.trim().to_string(),
             WirelessInfo {
                 quality: parse(fields[1]).map(|value| value.max(0.0) as u32),
-                signal_dbm: parse(fields[2]).map(|value| value as i32),
+                signal_dbm: parse(fields[2])
+                    .filter(|value| *value < 0.0 && *value > -200.0)
+                    .map(|value| value as i32),
                 noise_dbm: fields
                     .get(3)
                     .and_then(|value| parse(value))
+                    .filter(|value| *value < 0.0 && *value > -200.0)
                     .map(|value| value as i32),
             },
         );
@@ -386,15 +427,24 @@ mod tests {
     }
 
     #[test]
-    fn parses_wireless() {
-        let text = "Inter-| sta-|   Quality        |   Discarded packets\n face | tus | link level noise | ...\nwlan0: 0000   70.  -40.  -90.  0  0\n";
-        let mut map = BTreeMap::new();
-        for line in text.lines().skip(2) {
-            if let Some((interface, rest)) = line.split_once(':') {
-                let fields: Vec<&str> = rest.split_whitespace().collect();
-                map.insert(interface.trim(), fields.len());
-            }
-        }
-        assert_eq!(map.get("wlan0"), Some(&6));
+    fn parses_ipv4_addresses_with_interfaces() {
+        let text = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever\n2: wlp0s20f3    inet 192.0.2.10/24 brd 192.0.2.255 scope global wlp0s20f3\\       valid_lft 1sec\n3: enp0s13f0u3    inet 192.0.2.11/24 brd 192.0.2.255 scope global enp0s13f0u3\\       valid_lft 1sec\n";
+        let map = parse_ipv4_addresses(text);
+        assert_eq!(map.get("lo"), Some(&vec!["127.0.0.1".to_string()]));
+        assert_eq!(map.get("wlp0s20f3"), Some(&vec!["192.0.2.10".to_string()]));
+        assert_eq!(
+            map.get("enp0s13f0u3"),
+            Some(&vec!["192.0.2.11".to_string()])
+        );
+    }
+
+    #[test]
+    fn parses_wireless_and_ignores_noise_sentinel() {
+        let text = "Inter-| sta-|   Quality        |   Discarded packets\n face | tus | link level noise | ...\nwlan0: 0000   29.  -81.  -256  0  0\n";
+        let map = parse_wireless(text);
+        let wireless = map.get("wlan0").unwrap();
+        assert_eq!(wireless.quality, Some(29));
+        assert_eq!(wireless.signal_dbm, Some(-81));
+        assert_eq!(wireless.noise_dbm, None);
     }
 }

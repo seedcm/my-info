@@ -378,6 +378,12 @@ impl Args {
                 index += 1;
                 continue;
             }
+            if command.is_none()
+                && token.chars().all(|ch| ch.is_ascii_lowercase())
+                && token.chars().count() > 2
+            {
+                return Err(AppError::usage(format!("unknown command '{token}'")));
+            }
             if token.chars().all(|ch| ch.is_ascii_lowercase())
                 && (1..=8).contains(&token.chars().count())
             {
@@ -777,6 +783,12 @@ mod tests {
         assert_eq!(args.command, Command::Summary);
         assert_eq!(args.sections, Sections::SUMMARY);
         assert_eq!(args.level, Some(Level::Brief));
+    }
+
+    #[test]
+    fn reports_unknown_command_instead_of_secondary_letters() {
+        let error = parse(&["nonsense"]).unwrap_err().to_string();
+        assert!(error.contains("unknown command"), "{error}");
     }
 
     #[test]

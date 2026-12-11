@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+Quality pass found and fixed:
+
+- Correct per-interface IPv4 ownership when several interfaces share a subnet (uses fixed
+  `ip -o -4 addr`, with the old fib_trie mapping as fallback).
+- Include all ACPI/platform devices at detail/all levels instead of silently truncating at 80,
+  and apply `--limit` only to the final inventory.
+- Drop implausible temperature min/max/crit sentinels and the `-256` wireless noise sentinel.
+- Fill filesystem usage for bind mounts omitted by a plain `df -P -k`; count all loaded
+  kernel modules in the driver section.
+- Improve text tables (full IPv4/MAC in normal network view, separate mount table, wider
+  default), quiet Markdown/HTML output, empty-filter messages, and `--verbose` diagnostics.
+- Sanitize terminal control characters and Markdown/CSV metacharacters in reports; never echo
+  a user-supplied API token in quiet startup output; exempt `/healthz` from rate limiting.
+- Make `install.sh` find a rustup cargo in `~/.cargo/bin` when PATH is minimal.
+- Add regression tests for IPv4 parsing, wireless sentinels, control-character stripping,
+  Markdown/CSV escaping and unknown commands.
+
 ## 0.1.0
 
 Initial release.
