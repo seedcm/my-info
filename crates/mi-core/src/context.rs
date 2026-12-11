@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use crate::inspect::Targets;
 use crate::privacy::Privacy;
 use crate::sections::Level;
 use crate::time;
@@ -24,6 +25,8 @@ pub struct Context {
     pub cpu_sample_ms: u64,
     /// Maximum number of inventory devices returned by a collector.
     pub device_limit: usize,
+    /// Selected processes/windows for the application inspector.
+    pub targets: Targets,
     /// Fixed timestamp for reproducible reports.
     pub now: SystemTime,
     root: PathBuf,
@@ -37,10 +40,17 @@ impl Context {
             privacy,
             cpu_sample_ms,
             device_limit,
+            targets: Targets::default(),
             now: SystemTime::now(),
             root: PathBuf::from("/"),
             cache: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Attach process/window target filters.
+    pub fn with_targets(mut self, targets: Targets) -> Self {
+        self.targets = targets;
+        self
     }
 
     /// Collect from a fixture root instead of `/`. Used by tests.

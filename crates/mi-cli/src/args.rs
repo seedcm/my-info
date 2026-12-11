@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use mi_core::render::Format;
-use mi_core::{Level, PrivacyMode, Sections};
+use mi_core::{Language, Level, PrivacyMode, Sections, Targets, items};
 
 use crate::app::{AppError, Result};
 
@@ -61,6 +61,8 @@ pub enum Command {
     Driver,
     Problem,
     Health,
+    App,
+    Explain,
     Serve,
     Ui,
     Watch,
@@ -91,6 +93,9 @@ impl Command {
             "driver" | "drivers" | "drv" => Self::Driver,
             "problem" | "problems" | "prob" | "prb" | "issue" | "issues" => Self::Problem,
             "health" | "hlt" | "check" => Self::Health,
+            "app" | "apps" | "application" | "applications" | "process" | "processes" | "ps"
+            | "task" | "tasks" => Self::App,
+            "explain" | "why" | "inspect" | "diagnose" => Self::Explain,
             "serve" | "srv" | "server" => Self::Serve,
             "ui" | "gui" | "window" | "windows" | "win" => Self::Ui,
             "watch" | "mon" => Self::Watch,
@@ -122,6 +127,8 @@ impl Command {
             Self::Driver => "driver",
             Self::Problem => "problem",
             Self::Health => "health",
+            Self::App => "app",
+            Self::Explain => "explain",
             Self::Serve => "serve",
             Self::Ui => "ui",
             Self::Watch => "watch",
@@ -152,6 +159,8 @@ impl Command {
             Self::Driver => Sections::DRIVER,
             Self::Problem => Sections::PROBLEM,
             Self::Health => Sections::HEALTH,
+            Self::App => Sections::APP,
+            Self::Explain => Sections::NONE,
             Self::Caps
             | Self::Config
             | Self::Version
@@ -179,6 +188,7 @@ impl Command {
                 | Self::Driver
                 | Self::Problem
                 | Self::Health
+                | Self::App
                 | Self::Watch
                 | Self::Export
         )
@@ -205,6 +215,8 @@ impl Command {
             Self::Driver => "loaded kernel modules and bound drivers",
             Self::Problem => "unbound, unknown, faulty or hot hardware",
             Self::Health => "aggregated health and checks",
+            Self::App => "applications, processes and windows (live inspector)",
+            Self::Explain => "explain a problem code or a sub-item",
             Self::Serve => "run the JSON API and dashboard server",
             Self::Ui => "open one or more dashboard windows",
             Self::Watch => "refresh a view in the terminal",
@@ -215,6 +227,39 @@ impl Command {
             Self::Help => "show help",
             Self::SelfTest => "run internal checks",
             Self::License => "show the license",
+        }
+    }
+
+    /// Chinese one-line description used by help.
+    pub const fn description_zh(self) -> &'static str {
+        match self {
+            Self::Summary => "最常用信息域的简短概览（默认）",
+            Self::All => "全部可用信息",
+            Self::System => "操作系统、固件与主板",
+            Self::Cpu => "处理器型号、拓扑、频率与使用率",
+            Self::Memory => "内存、交换空间与内存条",
+            Self::Gpu => "显卡、驱动、显存与温度",
+            Self::Disk => "块设备、分区与容量",
+            Self::Network => "网卡、IP 地址与流量",
+            Self::Display => "显示器、接口与分辨率",
+            Self::Sensor => "温度、风扇、电压与功率",
+            Self::Battery => "交流电源与电池状态",
+            Self::Device => "PCI、USB、平台与 ACPI 设备（含未绑定）",
+            Self::Driver => "已加载内核模块与已绑定驱动",
+            Self::Problem => "未绑定、未知、故障或过热硬件",
+            Self::Health => "汇总健康状态与检查项",
+            Self::App => "应用、进程与窗口实时检查",
+            Self::Explain => "解释问题代码或子项并给出排查命令",
+            Self::Serve => "启动 JSON API 与网页仪表盘",
+            Self::Ui => "打开一个或多个仪表盘窗口",
+            Self::Watch => "在终端中周期刷新",
+            Self::Export => "把报告写入文件",
+            Self::Caps => "查看当前平台支持的信息域与功能",
+            Self::Config => "查看或初始化配置",
+            Self::Version => "显示版本",
+            Self::Help => "显示帮助",
+            Self::SelfTest => "运行内部自检",
+            Self::License => "显示许可证",
         }
     }
 }
@@ -240,6 +285,15 @@ pub struct Args {
     pub rate_limit: Option<u32>,
     pub cpu_sample_ms: Option<u64>,
     pub device_limit: Option<usize>,
+    /// Canonical or raw sub-item names ("cpu.usage", "usage", "使用率").
+    pub items: Vec<String>,
+    /// Process/window target filters for the app inspector.
+    pub targets: Targets,
+    /// Lock/focus the view; implies watch mode.
+    pub lock: bool,
+    pub language: Option<Language>,
+    /// True when MAIN or --sections explicitly selected domains.
+    pub sections_explicit: bool,
     pub panels: Vec<String>,
     pub app_mode: Option<bool>,
     pub window_size: Option<(u32, u32)>,
@@ -280,6 +334,11 @@ impl Default for Args {
             rate_limit: None,
             cpu_sample_ms: None,
             device_limit: None,
+            items: Vec::new(),
+            targets: Targets::default(),
+            lock: false,
+            language: None,
+            sections_explicit: false,
             panels: Vec::new(),
             app_mode: None,
             window_size: None,
@@ -352,8 +411,26 @@ impl Args {
                     continue;
                 }
             }
-            if command == Some(Command::Help) && args.topic.is_none() {
-                args.topic = Some(token);
+            if matches!(command, Some(Command::Help | Command::Explain)) {
+                args.topic = Some(match args.topic.take() {
+                    Some(previous) => format!("{previous} {token}"),
+                    None => token,
+                });
+                index += 1;
+                continue;
+            }
+            if token == "?" && command.is_some() {
+                args.help = true;
+                index += 1;
+                continue;
+            }
+            // For a single-section command, an item such as `app cpu` or
+            // `battery health` wins over the same word being a section name.
+            if command.is_some_and(|command| {
+                command.default_sections().len() == 1
+                    && items::resolve(&token, command.default_sections()).is_ok()
+            }) {
+                args.items.push(token);
                 index += 1;
                 continue;
             }
@@ -361,9 +438,15 @@ impl Args {
                 if let Some(section) = Sections::from_name(&token) {
                     main_sections.insert(section);
                     main_seen = true;
+                    args.sections_explicit = true;
                     index += 1;
                     continue;
                 }
+            }
+            if command.is_some() && items::known(&token) {
+                args.items.push(token);
+                index += 1;
+                continue;
             }
             if token.chars().all(|ch| ch.is_ascii_uppercase())
                 && (1..=8).contains(&token.chars().count())
@@ -375,6 +458,7 @@ impl Args {
                 })?;
                 main_sections.insert(sections);
                 main_seen = true;
+                args.sections_explicit = true;
                 index += 1;
                 continue;
             }
@@ -402,18 +486,68 @@ impl Args {
         } else {
             Command::Summary
         });
-        let selected_sections = selection.sections.unwrap_or_else(|| {
+        let mut selected_sections = selection.sections.unwrap_or_else(|| {
             if main_seen {
                 main_sections
             } else {
                 command.default_sections()
             }
         });
+        if !args.targets.is_empty() {
+            selected_sections.insert(Sections::APP);
+        }
+
+        // A bare item such as `usage` or `fps` narrows an all/summary-style
+        // command to the sections that actually define it. For a specific
+        // command, the item must belong to that command's sections.
+        if !args.items.is_empty() {
+            let narrow = !args.sections_explicit
+                && matches!(
+                    command,
+                    Command::Summary | Command::All | Command::Watch | Command::Export
+                );
+            let mut canonical = Vec::new();
+            let mut item_sections = Sections::NONE;
+            for raw in &args.items {
+                for part in raw.split(',') {
+                    let part = part.trim();
+                    if part.is_empty() || part.eq_ignore_ascii_case("all") {
+                        continue;
+                    }
+                    let spec = items::resolve(
+                        part,
+                        if narrow {
+                            Sections::ALL
+                        } else {
+                            selected_sections
+                        },
+                    )
+                    .map_err(|message| {
+                        AppError::usage(format!(
+                            "{message}; use 'mi help <command>' to list sub-items"
+                        ))
+                    })?;
+                    item_sections.insert(spec.section);
+                    canonical.push(items::qualified(spec));
+                }
+            }
+            if narrow && !item_sections.is_empty() {
+                selected_sections = item_sections;
+                if !args.targets.is_empty() {
+                    selected_sections.insert(Sections::APP);
+                }
+            }
+            canonical.sort();
+            canonical.dedup();
+            args.items = canonical;
+        }
+
         if args.help || args.version {
             args.command = command;
             args.sections = selected_sections;
             args.level = selection.level;
             args.format = selection.format;
+            args.lock = args.lock || watch;
             return Ok(args);
         }
 
@@ -426,7 +560,7 @@ impl Args {
             None
         });
         args.format = selection.format;
-        args.watch = watch || args.watch || command == Command::Watch;
+        args.watch = watch || args.watch || command == Command::Watch || args.lock;
 
         if args.init {
             args.command = Command::Config;
@@ -499,7 +633,56 @@ fn apply_long(
         "strict" => args.privacy = Some(PrivacyMode::Strict),
         "reveal" => args.reveal = true,
         "watch" => args.watch = true,
-        "refresh" => args.refresh = Some(parse_u64(&value("refresh")?, "refresh")?),
+        "refresh" => {
+            let seconds = parse_u64(&value("refresh")?, "refresh")?;
+            set_refresh(args, seconds, "refresh")?;
+        }
+        "lock" => {
+            args.lock = true;
+            if let Some(seconds) = inline.as_deref() {
+                let seconds = parse_u64(seconds.trim_start_matches('='), "lock")?;
+                if seconds == 0 {
+                    return Err(AppError::usage("--lock interval must be at least 1 second"));
+                }
+                set_refresh(args, seconds, "lock")?;
+            }
+        }
+        "item" | "items" => {
+            let value = value("item")?;
+            if value.trim().is_empty() {
+                return Err(AppError::usage("--item cannot be empty"));
+            }
+            args.items.push(value);
+        }
+        "pid" => {
+            let value = value("pid")?;
+            for part in value.split(',') {
+                let pid = parse_u64(part.trim(), "pid")?;
+                if pid == 0 || pid > u32::MAX as u64 {
+                    return Err(AppError::usage("pid must be between 1 and 4294967295"));
+                }
+                args.targets.push_pid(pid as u32);
+            }
+        }
+        "process" => args
+            .targets
+            .processes
+            .push(non_empty(value("process")?, "process")?),
+        "window" => args
+            .targets
+            .windows
+            .push(non_empty(value("window")?, "window")?),
+        "application" => args
+            .targets
+            .applications
+            .push(non_empty(value("application")?, "application")?),
+        "lang" | "language" => {
+            let raw = value("lang")?;
+            args.language = Some(
+                Language::from_name(&raw)
+                    .ok_or_else(|| AppError::usage(format!("unknown language '{raw}'")))?,
+            );
+        }
         "output" => args.output = Some(PathBuf::from(value("output")?)),
         "filter" => args.filter = Some(value("filter")?),
         "limit" => args.limit = Some(parse_u64(&value("limit")?, "limit")? as usize),
@@ -528,6 +711,7 @@ fn apply_long(
             let sections = Sections::parse_list(&value)
                 .map_err(|message| AppError::usage(format!("invalid --sections: {message}")))?;
             selection.sections = Some(sections);
+            args.sections_explicit = true;
         }
         "privacy" => {
             let value = value("privacy")?;
@@ -559,6 +743,17 @@ fn apply_short(
     index: &mut usize,
     selection: &mut Selection,
 ) -> Result<()> {
+    if let Some(rest) = token.strip_prefix("-lock") {
+        return apply_lock(args, rest);
+    }
+    if token == "-k"
+        || token
+            .strip_prefix("-k")
+            .is_some_and(|rest| rest.chars().all(|ch| ch.is_ascii_digit() || ch == '='))
+    {
+        return apply_lock(args, &token[2..]);
+    }
+
     let format = &mut selection.format;
     let level = &mut selection.level;
     let chars: Vec<char> = token[1..].chars().collect();
@@ -579,7 +774,7 @@ fn apply_short(
             'r' => args.reveal = true,
             'd' => set_level(level, Level::Detail)?,
             'a' => set_level(level, Level::All)?,
-            'b' | 'p' | 't' | 'o' | 'i' | 'f' | 'L' => {
+            'b' | 'p' | 't' | 'o' | 'i' | 'f' | 'L' | 'I' => {
                 let rest: String = chars[position + 1..].iter().collect();
                 let value = if rest.is_empty() {
                     *index += 1;
@@ -600,9 +795,18 @@ fn apply_short(
                     }
                     't' => args.token = Some(value),
                     'o' => args.output = Some(PathBuf::from(value)),
-                    'i' => args.refresh = Some(parse_u64(&value, "refresh")?),
+                    'i' => {
+                        let seconds = parse_u64(&value, "refresh")?;
+                        set_refresh(args, seconds, "refresh")?;
+                    }
                     'f' => args.filter = Some(value),
                     'L' => args.limit = Some(parse_u64(&value, "limit")? as usize),
+                    'I' => {
+                        if value.trim().is_empty() {
+                            return Err(AppError::usage("-I requires an item name"));
+                        }
+                        args.items.push(value);
+                    }
                     _ => unreachable!(),
                 }
                 return Ok(());
@@ -612,6 +816,44 @@ fn apply_short(
         position += 1;
     }
     Ok(())
+}
+
+fn apply_lock(args: &mut Args, rest: &str) -> Result<()> {
+    args.lock = true;
+    let rest = rest.trim_start_matches('=');
+    if rest.is_empty() {
+        return Ok(());
+    }
+    if !rest.chars().all(|ch| ch.is_ascii_digit()) {
+        return Err(AppError::usage(
+            "lock interval must be digits, e.g. -lock2 or --lock=2",
+        ));
+    }
+    let seconds = parse_u64(rest, "lock")?;
+    if seconds == 0 {
+        return Err(AppError::usage("--lock interval must be at least 1 second"));
+    }
+    set_refresh(args, seconds, "lock")
+}
+
+fn set_refresh(args: &mut Args, seconds: u64, source: &str) -> Result<()> {
+    if let Some(existing) = args.refresh {
+        if existing != seconds {
+            return Err(AppError::usage(format!(
+                "conflicting refresh intervals: {existing}s and {seconds}s ({source})"
+            )));
+        }
+    }
+    args.refresh = Some(seconds);
+    Ok(())
+}
+
+fn non_empty(value: String, name: &str) -> Result<String> {
+    if value.trim().is_empty() {
+        Err(AppError::usage(format!("--{name} cannot be empty")))
+    } else {
+        Ok(value)
+    }
 }
 
 fn apply_secondary(
@@ -706,6 +948,9 @@ fn truncate(value: String, max: usize) -> String {
 }
 
 fn validate(args: &Args) -> Result<()> {
+    if args.lock && args.refresh == Some(0) {
+        return Err(AppError::usage("--lock interval must be at least 1 second"));
+    }
     if args.reveal && args.privacy == Some(PrivacyMode::Strict) {
         return Err(AppError::usage("--strict and --reveal cannot be combined"));
     }
@@ -721,6 +966,7 @@ fn validate(args: &Args) -> Result<()> {
                 | Command::Caps
                 | Command::SelfTest
                 | Command::License
+                | Command::Explain
         ))
         && args.watch
     {
@@ -783,6 +1029,59 @@ mod tests {
         assert_eq!(args.command, Command::Summary);
         assert_eq!(args.sections, Sections::SUMMARY);
         assert_eq!(args.level, Some(Level::Brief));
+    }
+
+    #[test]
+    fn parses_app_targets_items_and_lock() {
+        let args = parse(&[
+            "app",
+            "--pid",
+            "123,456",
+            "--process",
+            "firefox",
+            "cpu",
+            "-lock2",
+        ])
+        .unwrap();
+        assert_eq!(args.command, Command::App);
+        assert_eq!(args.sections, Sections::APP);
+        assert_eq!(args.items, vec!["app.cpu"]);
+        assert_eq!(args.targets.pids, vec![123, 456]);
+        assert_eq!(args.targets.processes, vec!["firefox"]);
+        assert!(args.lock);
+        assert!(args.watch);
+        assert_eq!(args.refresh, Some(2));
+    }
+
+    #[test]
+    fn items_win_over_colliding_section_names() {
+        let args = parse(&["battery", "health"]).unwrap();
+        assert_eq!(args.sections, Sections::BATTERY);
+        assert_eq!(args.items, vec!["battery.health"]);
+        let args = parse(&["app", "window"]).unwrap();
+        assert_eq!(args.items, vec!["app.window"]);
+    }
+
+    #[test]
+    fn parses_language_and_trailing_question_help() {
+        let args = parse(&["cpu", "usage", "--lang", "both", "?"]).unwrap();
+        assert_eq!(args.language, Some(Language::Both));
+        assert!(args.help);
+        assert_eq!(args.items, vec!["cpu.usage"]);
+    }
+
+    #[test]
+    fn rejects_lock_conflicts() {
+        assert!(parse(&["cpu", "-lock2", "-i", "3"]).is_err());
+        assert!(parse(&["cpu", "-lock0"]).is_err());
+        assert!(parse(&["cpu", "-lock2", "-j"]).is_err());
+    }
+
+    #[test]
+    fn invalid_items_and_targets_fail_cleanly() {
+        assert!(parse(&["cpu", "--item", "gpu.memory"]).is_err());
+        assert!(parse(&["app", "--pid", "0"]).is_err());
+        assert!(parse(&["cpu", "--lang", "klingon"]).is_err());
     }
 
     #[test]

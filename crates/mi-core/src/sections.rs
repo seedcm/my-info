@@ -34,11 +34,12 @@ impl Sections {
     pub const DRIVER: Self = Self(1 << 10);
     pub const PROBLEM: Self = Self(1 << 11);
     pub const HEALTH: Self = Self(1 << 12);
+    pub const APP: Self = Self(1 << 13);
 
     /// Every data section except health, which is derived.
-    pub const DATA: Self = Self(0x0fff);
+    pub const DATA: Self = Self(0x2fff);
     /// Every section.
-    pub const ALL: Self = Self(0x1fff);
+    pub const ALL: Self = Self(0x3fff);
     /// The curated set used by the default summary command.
     pub const SUMMARY: Self = Self(0x193f);
 
@@ -84,7 +85,7 @@ impl Sections {
 
     /// Iterate over the individual domain bits.
     pub fn iter(self) -> impl Iterator<Item = Sections> {
-        const ALL: [Sections; 13] = [
+        const ALL: [Sections; 14] = [
             Sections::SYSTEM,
             Sections::CPU,
             Sections::MEMORY,
@@ -98,6 +99,7 @@ impl Sections {
             Sections::DRIVER,
             Sections::PROBLEM,
             Sections::HEALTH,
+            Sections::APP,
         ];
         ALL.into_iter()
             .filter(move |section| self.intersects(*section))
@@ -120,6 +122,7 @@ impl Sections {
             'R' => Self::DRIVER,
             'P' => Self::PROBLEM,
             'H' => Self::HEALTH,
+            'W' => Self::APP,
             _ => return None,
         })
     }
@@ -152,6 +155,8 @@ impl Sections {
             "driver" | "drivers" | "drv" => Self::DRIVER,
             "problem" | "problems" | "prob" | "issue" | "issues" => Self::PROBLEM,
             "health" | "hlt" | "status" => Self::HEALTH,
+            "app" | "apps" | "application" | "applications" | "process" | "processes" | "ps"
+            | "task" | "tasks" | "window" | "windows" => Self::APP,
             _ => return None,
         })
     }
@@ -208,6 +213,8 @@ impl Sections {
             "problem"
         } else if self.0 == Self::HEALTH.0 {
             "health"
+        } else if self.0 == Self::APP.0 {
+            "app"
         } else {
             "custom"
         }
@@ -244,6 +251,8 @@ impl Sections {
             "Problems"
         } else if self.0 == Self::HEALTH.0 {
             "Health"
+        } else if self.0 == Self::APP.0 {
+            "Applications"
         } else {
             "Sections"
         }
@@ -269,6 +278,7 @@ impl Sections {
             ('R', Self::DRIVER),
             ('P', Self::PROBLEM),
             ('H', Self::HEALTH),
+            ('W', Self::APP),
         ] {
             if self.intersects(section) {
                 output.push(letter);
@@ -361,6 +371,7 @@ mod tests {
         assert!(Sections::parse_main("SCM").unwrap().contains(Sections::CPU));
         assert!(Sections::parse_main("A").unwrap().contains(Sections::ALL));
         assert_eq!(Sections::parse_main("X"), Err('X'));
+        assert!(Sections::parse_main("W").unwrap().contains(Sections::APP));
     }
 
     #[test]
@@ -379,6 +390,7 @@ mod tests {
             ('R', "driver"),
             ('P', "problem"),
             ('H', "health"),
+            ('W', "app"),
         ] {
             let section = Sections::from_letter(letter).unwrap();
             assert_eq!(section.name(), name);
@@ -393,7 +405,7 @@ mod tests {
         assert_eq!(sections.letters(), "SCP");
         assert_eq!(sections.names(), vec!["system", "cpu", "problem"]);
         assert_eq!(Sections::ALL.letters(), "A");
-        assert_eq!(Sections::ALL.names().len(), 13);
+        assert_eq!(Sections::ALL.names().len(), 14);
     }
 
     #[test]

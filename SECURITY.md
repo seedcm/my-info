@@ -28,7 +28,8 @@ acknowledge reports within a few days and will coordinate disclosure after a fix
 
 - No outbound network requests and no telemetry.
 - Linux/Android/OpenHarmony collectors read `/proc` and `/sys` and call only fixed, read-only
-  helpers (`df`, `ip`, `getprop`, `wm`, `param`). No shell is used.
+  helpers (`df`, `ip`, `hyprctl`, `wmctrl`, `getprop`, `wm`, `param`). No shell is used.
+  App targets are only used as filters, never concatenated into a helper command.
 - Windows uses one embedded, fixed PowerShell script via `-EncodedCommand`; no user input is
   interpolated, no shell, 25-second timeout.
 - The HTTP server binds to loopback by default; non-loopback binds require a token of at least
@@ -40,8 +41,9 @@ acknowledge reports within a few days and will coordinate disclosure after a fix
 - The dashboard embeds its assets, uses no template interpolation of data into HTML, and
   strips the token from the URL.
 - Export files are written with mode `0600` on Unix.
-- Reports mask serial numbers, UUIDs, hostnames, MAC tails and home-directory names by
-  default. `--reveal` is explicit and warns on stderr.
+- Reports mask serial numbers, UUIDs, hostnames, MAC tails, home-directory names, process
+  owners and command arguments by default. Standard mode shows window titles (needed for
+  target selection); `--strict` redacts titles and commands. `--reveal` is explicit and warns.
 - The code forbids unsafe Rust in all crates.
 
 ## Dependency policy

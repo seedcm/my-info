@@ -1,5 +1,8 @@
 //! Renderer-neutral view of a report.
 
+use crate::diagnostics;
+use crate::items;
+use crate::lang::Language;
 use crate::model::Report;
 use crate::sections::Level;
 use crate::time;
@@ -14,6 +17,8 @@ pub struct View {
     pub sections: Vec<SectionView>,
     pub notes: Vec<String>,
     pub quiet: bool,
+    pub lock: bool,
+    pub language: Language,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -32,7 +37,7 @@ pub struct TableView {
     pub rows: Vec<Vec<String>>,
 }
 
-const ORDER: [(&str, &str); 13] = [
+const ORDER: [(&str, &str); 14] = [
     ("system", "System"),
     ("cpu", "CPU"),
     ("memory", "Memory"),
@@ -44,6 +49,7 @@ const ORDER: [(&str, &str); 13] = [
     ("battery", "Battery"),
     ("device", "Devices"),
     ("driver", "Drivers"),
+    ("app", "Applications"),
     ("problem", "Problems"),
     ("health", "Health"),
 ];
@@ -56,7 +62,13 @@ pub fn build(report: &Report, options: &RenderOptions) -> View {
                 "{} · {} · {}",
                 report.platform.family, report.platform.arch, report.platform.backend
             ),
-            format!("{} · privacy: {}", report.generated_at, report.privacy),
+            format!(
+                "{} · {}",
+                report.generated_at,
+                options
+                    .language
+                    .label(&format!("privacy: {}", report.privacy))
+            ),
         ],
         sections: Vec::new(),
         notes: if options.quiet {
@@ -65,6 +77,8 @@ pub fn build(report: &Report, options: &RenderOptions) -> View {
             report.notes.clone()
         },
         quiet: options.quiet,
+        lock: options.lock,
+        language: options.language,
     };
 
     let requested: Vec<&str> = report.sections.iter().map(String::as_str).collect();
@@ -112,6 +126,112 @@ fn sanitize_view(view: &mut View) {
     }
 }
 
+fn apply_items(section: &mut SectionView, key: &str, options: &RenderOptions) {
+    let selected: Vec<&items::ItemSpec> = options
+        .items
+        .iter()
+        .filter_map(|qualified| {
+            items::ITEMS
+                .iter()
+                .find(|item| items::qualified(item) == *qualified && item.section.name() == key)
+        })
+        .collect();
+    if selected.is_empty() {
+        return;
+    }
+
+    let field_set: std::collections::BTreeSet<&str> = selected
+        .iter()
+        .flat_map(|item| item.fields.iter().copied())
+        .collect();
+    section
+        .fields
+        .retain(|(label, _)| field_set.contains(label.as_str()));
+
+    let mut kept = Vec::new();
+    for mut table in section.tables.drain(..) {
+        let title = table.title.as_deref().unwrap_or("");
+        let specs: Vec<&items::ItemSpec> = selected
+            .iter()
+            .copied()
+            .filter(|item| item.tables.contains(&title))
+            .collect();
+        if specs.is_empty() {
+            continue;
+        }
+
+        let all_columns = specs.iter().any(|item| item.columns.is_empty());
+        if !all_columns {
+            let columns: std::collections::BTreeSet<&str> = specs
+                .iter()
+                .flat_map(|item| item.columns.iter().copied())
+                .collect();
+            let indices: Vec<usize> = table
+                .columns
+                .iter()
+                .enumerate()
+                .filter(|(_, column)| columns.contains(column.as_str()))
+                .map(|(index, _)| index)
+                .collect();
+            if indices.is_empty() {
+                continue;
+            }
+            table.columns = indices
+                .iter()
+                .filter_map(|index| table.columns.get(*index).cloned())
+                .collect();
+            table.rows = table
+                .rows
+                .iter()
+                .map(|row| {
+                    indices
+                        .iter()
+                        .filter_map(|index| row.get(*index).cloned())
+                        .collect()
+                })
+                .collect();
+        }
+
+        let all_rows = specs.iter().any(|item| item.rows.is_empty());
+        if !all_rows {
+            let filters: Vec<(&str, &str)> = specs
+                .iter()
+                .flat_map(|item| item.rows.iter().copied())
+                .collect();
+            table.rows.retain(|row| {
+                filters.iter().any(|(column, value)| {
+                    table
+                        .columns
+                        .iter()
+                        .position(|name| name == column)
+                        .and_then(|index| row.get(index))
+                        .is_some_and(|cell| cell.eq_ignore_ascii_case(value))
+                })
+            });
+        }
+        kept.push(table);
+    }
+    section.tables = kept;
+}
+
+fn translate_section(section: &mut SectionView, language: Language) {
+    section.title = language.label(&section.title);
+    for (label, _) in &mut section.fields {
+        *label = language.label(label);
+    }
+    for table in &mut section.tables {
+        if let Some(title) = &mut table.title {
+            *title = language.label(title);
+        }
+        for column in &mut table.columns {
+            *column = language.label(column);
+        }
+    }
+    for message in &mut section.messages {
+        *message = language.label(message);
+    }
+}
+
 fn row_limit(reported: &str, requested: Level) -> usize {
     let level = Level::from_name(reported).unwrap_or(requested);
     match level {
@@ -146,10 +266,13 @@ fn build_section(
         "battery" => build_battery(report, &mut section, limit),
         "device" => build_devices(report, &mut section, options, limit),
         "driver" => build_drivers(report, &mut section, options, limit),
+        "app" => build_app(report, &mut section, options, limit),
         "problem" => build_problems(report, &mut section, options, limit),
         "health" => build_health(report, &mut section),
         _ => section.messages.push("Unknown section.".to_string()),
     }
+    apply_items(&mut section, key, options);
+    translate_section(&mut section, options.language);
     if options.quiet {
         section.title = String::new();
     }
@@ -445,6 +568,7 @@ fn build_gpu(report: &Report, section: &mut SectionView, limit: usize) {
                 gpu.utilization_percent
                     .map(|value| format!("{value:.0}%"))
                     .unwrap_or_else(|| "-".to_string()),
+                gpu.resolution.clone().unwrap_or_else(|| "-".to_string()),
                 gpu.status.clone().unwrap_or_else(|| "-".to_string()),
             ]
         })
@@ -459,6 +583,7 @@ fn build_gpu(report: &Report, section: &mut SectionView, limit: usize) {
             "VRAM".to_string(),
             "Temp".to_string(),
             "Util".to_string(),
+            "Resolution".to_string(),
             "Status".to_string(),
         ],
         rows,
@@ -560,7 +685,11 @@ fn build_network(
     }
     let detailed = Level::from_name(&report.level)
         .unwrap_or(options.level)
-        .at_least(Level::Detail);
+        .at_least(Level::Detail)
+        || options
+            .items
+            .iter()
+            .any(|item| item.starts_with("network."));
     let mut rows = Vec::new();
     for network in &report.networks {
         let mut row = vec![
@@ -605,6 +734,40 @@ fn build_network(
     };
     truncate_table(&mut table, section, limit);
     section.tables.push(table);
+
+    let wireless: Vec<Vec<String>> = report
+        .networks
+        .iter()
+        .filter_map(|network| {
+            let info = network.wireless.as_ref()?;
+            Some(vec![
+                network.name.clone(),
+                info.quality
+                    .map(|value| format!("{value}%"))
+                    .unwrap_or_else(|| "-".to_string()),
+                info.signal_dbm
+                    .map(|value| format!("{value} dBm"))
+                    .unwrap_or_else(|| "-".to_string()),
+                info.noise_dbm
+                    .map(|value| format!("{value} dBm"))
+                    .unwrap_or_else(|| "-".to_string()),
+            ])
+        })
+        .collect();
+    if !wireless.is_empty() {
+        let mut table = TableView {
+            title: Some("Wireless".to_string()),
+            columns: vec![
+                "Interface".to_string(),
+                "Quality".to_string(),
+                "Signal".to_string(),
+                "Noise".to_string(),
+            ],
+            rows: wireless,
+        };
+        truncate_table(&mut table, section, limit);
+        section.tables.push(table);
+    }
 }
 
 fn build_displays(report: &Report, section: &mut SectionView, limit: usize) {
@@ -765,7 +928,8 @@ fn build_devices(
     }
     let detailed = Level::from_name(&report.level)
         .unwrap_or(options.level)
-        .at_least(Level::Detail);
+        .at_least(Level::Detail)
+        || options.items.iter().any(|item| item.starts_with("device."));
     let mut columns = vec![
         "Bus".to_string(),
         "Device".to_string(),
@@ -901,6 +1065,142 @@ fn build_drivers(
     section.tables.push(table);
 }
 
+fn build_app(report: &Report, section: &mut SectionView, options: &RenderOptions, limit: usize) {
+    if report.processes.is_empty() && report.windows.is_empty() {
+        section.messages.push(
+            "Process and window information is not available (try --process, --window or --pid)."
+                .to_string(),
+        );
+        return;
+    }
+
+    if !report.processes.is_empty() {
+        let mut rows: Vec<Vec<String>> = report
+            .processes
+            .iter()
+            .map(|process| {
+                vec![
+                    process.pid.to_string(),
+                    process.name.clone(),
+                    process
+                        .application
+                        .clone()
+                        .unwrap_or_else(|| "-".to_string()),
+                    process
+                        .cpu_percent
+                        .map(|value| format!("{value:.1}%"))
+                        .unwrap_or_else(|| "-".to_string()),
+                    process
+                        .memory_bytes
+                        .map(util::format_bytes)
+                        .unwrap_or_else(|| "-".to_string()),
+                    process.state.clone().unwrap_or_else(|| "-".to_string()),
+                    process
+                        .threads
+                        .map(|value| value.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    process
+                        .started_at
+                        .clone()
+                        .unwrap_or_else(|| "-".to_string()),
+                    process.window_count.to_string(),
+                    process.command.clone().unwrap_or_else(|| "-".to_string()),
+                ]
+            })
+            .collect();
+        if let Some(filter) = &options.filter {
+            rows.retain(|row| {
+                row.iter()
+                    .any(|cell| util::contains_ignore_case(cell, filter))
+            });
+        }
+        if rows.is_empty() {
+            section
+                .messages
+                .push("No processes match the filter.".to_string());
+        } else {
+            let mut table = TableView {
+                title: Some("Processes".to_string()),
+                columns: vec![
+                    "PID".to_string(),
+                    "Process".to_string(),
+                    "Application".to_string(),
+                    "CPU".to_string(),
+                    "Memory".to_string(),
+                    "State".to_string(),
+                    "Threads".to_string(),
+                    "Started".to_string(),
+                    "Windows".to_string(),
+                    "Command".to_string(),
+                ],
+                rows,
+            };
+            truncate_table(&mut table, section, limit);
+            section.tables.push(table);
+        }
+    }
+
+    if !report.windows.is_empty() {
+        let mut rows: Vec<Vec<String>> = report
+            .windows
+            .iter()
+            .map(|window| {
+                let geometry = match (window.x, window.y, window.width, window.height) {
+                    (Some(x), Some(y), Some(width), Some(height)) => {
+                        format!("{x},{y} {width}x{height}")
+                    }
+                    _ => "-".to_string(),
+                };
+                vec![
+                    window.id.clone(),
+                    window
+                        .application
+                        .clone()
+                        .or_else(|| window.class.clone())
+                        .unwrap_or_else(|| "-".to_string()),
+                    window.title.clone(),
+                    window
+                        .pid
+                        .map(|pid| pid.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    window.workspace.clone().unwrap_or_else(|| "-".to_string()),
+                    window.monitor.clone().unwrap_or_else(|| "-".to_string()),
+                    geometry,
+                    if window.focused { "yes" } else { "no" }.to_string(),
+                ]
+            })
+            .collect();
+        if let Some(filter) = &options.filter {
+            rows.retain(|row| {
+                row.iter()
+                    .any(|cell| util::contains_ignore_case(cell, filter))
+            });
+        }
+        if rows.is_empty() {
+            section
+                .messages
+                .push("No windows match the filter.".to_string());
+        } else {
+            let mut table = TableView {
+                title: Some("Windows".to_string()),
+                columns: vec![
+                    "ID".to_string(),
+                    "Application".to_string(),
+                    "Title".to_string(),
+                    "PID".to_string(),
+                    "Workspace".to_string(),
+                    "Monitor".to_string(),
+                    "Geometry".to_string(),
+                    "Focused".to_string(),
+                ],
+                rows,
+            };
+            truncate_table(&mut table, section, limit);
+            section.tables.push(table);
+        }
+    }
+}
+
 fn build_problems(
     report: &Report,
     section: &mut SectionView,
@@ -949,6 +1249,46 @@ fn build_problems(
     };
     truncate_table(&mut table, section, limit);
     section.tables.push(table);
+
+    let detailed = Level::from_name(&report.level)
+        .unwrap_or(options.level)
+        .at_least(Level::Detail)
+        || options.items.iter().any(|item| item == "problem.inspect");
+    if detailed {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut rows = Vec::new();
+        for problem in &report.problems {
+            if !seen.insert(problem.code.clone()) {
+                continue;
+            }
+            let commands = diagnostics::inspect_commands(&problem.code, problem.device.as_deref());
+            rows.push(vec![
+                problem.code.clone(),
+                commands.join("  ·  "),
+                diagnostics::inspect_hint(&problem.code),
+            ]);
+        }
+        if !rows.is_empty() {
+            let mut table = TableView {
+                title: Some("Inspect".to_string()),
+                columns: vec![
+                    "Code".to_string(),
+                    "Commands".to_string(),
+                    "Hint".to_string(),
+                ],
+                rows,
+            };
+            truncate_table(&mut table, section, limit);
+            section.tables.push(table);
+        }
+        section
+            .messages
+            .push("Run 'mi problem -d' or 'mi explain <code>' for inspection steps.".to_string());
+    } else {
+        section
+            .messages
+            .push("Run 'mi problem -d' or 'mi explain <code>' for inspection steps.".to_string());
+    }
 }
 
 fn build_health(report: &Report, section: &mut SectionView) {
@@ -961,6 +1301,11 @@ fn build_health(report: &Report, section: &mut SectionView) {
     field(section, "Status", Some(health.status.clone()));
     field(section, "Critical", Some(health.criticals.to_string()));
     field(section, "Warnings", Some(health.warnings.to_string()));
+    if health.issues > 0 {
+        section
+            .messages
+            .push("Run 'mi problem -d' or 'mi explain <code>' for details.".to_string());
+    }
     if !health.checks.is_empty() {
         section.tables.push(TableView {
             title: Some("Checks".to_string()),

@@ -159,6 +159,41 @@ impl Privacy {
         redact_home_path(value)
     }
 
+    /// Window titles can contain a project path, user name or host name. In
+    /// standard mode keep the title useful while masking those tokens; strict
+    /// mode removes the whole title and reveal mode keeps it.
+    pub fn title(&self, value: impl AsRef<str>) -> String {
+        let value = value.as_ref().trim();
+        if value.is_empty() {
+            return String::new();
+        }
+        if self.reveal {
+            return value.to_string();
+        }
+        if self.mode == PrivacyMode::Strict {
+            return "<redacted>".to_string();
+        }
+        let mut output = self.path(value);
+        for token in [
+            std::env::var("USER").ok(),
+            std::env::var("LOGNAME").ok(),
+            std::env::var("USERNAME").ok(),
+            std::env::var("COMPUTERNAME").ok(),
+            std::env::var("HOSTNAME").ok(),
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|value| value.trim().to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if token.chars().count() >= 3 {
+                output = output.replace(&token, "<redacted>");
+            }
+        }
+        output
+    }
+
     /// Free text that may contain an SSID, domain or user name.
     pub fn text(&self, value: impl AsRef<str>) -> String {
         let value = value.as_ref().trim();
@@ -228,6 +263,11 @@ mod tests {
         assert_eq!(privacy.mac("aa:bb:cc:dd:ee:ff"), "aa:bb:cc:**:**:**");
         assert_eq!(privacy.mac("AA-BB-CC-DD-EE-FF"), "AA-BB-CC-**-**-**");
         assert_eq!(privacy.hostname("workstation"), "w***");
+        assert!(
+            privacy
+                .title("/home/workstation/project")
+                .contains("<redacted>")
+        );
         assert_eq!(privacy.ip("192.0.2.10"), "192.0.2.10");
         assert_eq!(
             privacy.path("/home/alice/projects"),
@@ -254,6 +294,7 @@ mod tests {
         assert_eq!(privacy.hostname("workstation"), "<redacted>");
         assert_eq!(privacy.ip("192.0.2.10"), "<redacted>");
         assert_eq!(privacy.text("my-wifi"), "<redacted>");
+        assert_eq!(privacy.title("my-wifi"), "<redacted>");
     }
 
     #[test]

@@ -15,9 +15,13 @@ make network requests.
 
 pub mod collectors;
 pub mod context;
+pub mod diagnostics;
 pub mod engine;
 pub mod error;
 pub mod hwdb;
+pub mod inspect;
+pub mod items;
+pub mod lang;
 pub mod model;
 pub mod privacy;
 pub mod render;
@@ -28,6 +32,8 @@ pub mod util;
 pub use context::Context;
 pub use engine::{Engine, Request};
 pub use error::{Error, Result};
+pub use inspect::Targets;
+pub use lang::Language;
 pub use model::Report;
 pub use privacy::{Privacy, PrivacyMode};
 pub use sections::{Level, Sections};

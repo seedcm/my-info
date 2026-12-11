@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+New capabilities:
+
+- **App inspector** (`W` / `app`): Linux/Windows process metadata, CPU/memory, command lines,
+  Hyprland/X11 or Windows windows, target filters (`--pid`, `--process`, `--window`,
+  `--application`) and a dashboard panel.
+- **Live lock**: `--lock`, `-lockN` and `-kN` pin the focused view and refresh every N seconds;
+  works with any information command and composes with items, targets, filters and levels.
+- **Sub-items** for every section, with Chinese/English aliases and field/table/column/row
+  focus; row filters also apply to JSON and the API. `--item`/bare names/qualified names.
+- **Bilingual labels** (`--lang auto|en|zh|both`, `MI_LANG`) and bilingual help/combination
+  help; trailing `?` or `--help` after a composed command.
+- **Diagnostics**: `mi problem -d` adds inspection commands; `mi explain <code|item|command>`
+  prints cause, commands and current instances; the dashboard shows an inspect hint.
+- **Update helper**: `scripts/update.sh` for online GitHub/Gitee and local/offline source trees,
+  plus detailed install/uninstall/update documentation.
+
 Quality pass found and fixed:
 
 - Correct per-interface IPv4 ownership when several interfaces share a subnet (uses fixed

@@ -15,8 +15,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use mi_core::items;
 use mi_core::model::{Report, severity};
-use mi_core::{Engine, Level, Privacy, PrivacyMode, Request as CollectRequest, Sections};
+use mi_core::{Engine, Level, Privacy, PrivacyMode, Request as CollectRequest, Sections, Targets};
 
 use crate::app::{AppError, Result};
 
@@ -42,6 +43,7 @@ pub struct ServeOptions {
     pub rate_limit_per_min: u32,
     pub cpu_sample_ms: u64,
     pub device_limit: usize,
+    pub targets: Targets,
     pub quiet: bool,
     pub verbose: bool,
 }
@@ -726,12 +728,20 @@ fn dispatch(request: &Request, state: &State) -> std::result::Result<Response, H
         "/api/v1/report" => {
             let sections = query_sections(request)?;
             let level = query_level(request)?;
-            let report = collect(state, sections, level)?;
+            let targets = query_targets(request)?;
+            let items = query_items(request, sections)?;
+            let report = collect(state, sections, level, &targets, &items)?;
             let body = encode_report(&report, query_flag(request, "compact"))?;
             Ok(json_response(body))
         }
         "/api/v1/metrics" => {
-            let report = collect(state, Sections::ALL, Level::Normal)?;
+            let report = collect(
+                state,
+                Sections::ALL,
+                Level::Normal,
+                &Targets::default(),
+                &[],
+            )?;
             Ok(Response {
                 status: 200,
                 content_type: "text/plain; version=0.0.4; charset=utf-8".to_string(),
@@ -746,7 +756,9 @@ fn dispatch(request: &Request, state: &State) -> std::result::Result<Response, H
             }
             let sections = Sections::from_name(name).ok_or_else(HttpError::not_found)?;
             let level = query_level(request)?;
-            let report = collect(state, sections, level)?;
+            let targets = query_targets(request)?;
+            let items = query_items(request, sections)?;
+            let report = collect(state, sections, level, &targets, &items)?;
             Ok(json_response(encode_report(
                 &report,
                 query_flag(request, "compact"),
@@ -795,6 +807,8 @@ fn info_json(state: &State) -> String {
         "endpoints": [
             "/api/v1/report?sections=all&level=normal",
             "/api/v1/report?compact=1",
+            "/api/v1/report?items=cpu.usage",
+            "/api/v1/app?pid=1234",
             "/api/v1/system",
             "/api/v1/cpu",
             "/api/v1/memory",
@@ -806,6 +820,7 @@ fn info_json(state: &State) -> String {
             "/api/v1/battery",
             "/api/v1/device",
             "/api/v1/driver",
+            "/api/v1/app",
             "/api/v1/problem",
             "/api/v1/health",
             "/api/v1/metrics",
@@ -821,6 +836,57 @@ fn query_sections(request: &Request) -> std::result::Result<Sections, HttpError>
         Some(value) if value.trim().is_empty() => Ok(Sections::ALL),
         Some(value) => Sections::parse_list(value).map_err(HttpError::bad_request),
     }
+}
+
+fn query_targets(request: &Request) -> std::result::Result<Targets, HttpError> {
+    let mut targets = Targets::default();
+    if let Some(value) = request.query.get("pid") {
+        for part in value.split(',') {
+            let pid = part
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| HttpError::bad_request(format!("invalid pid '{part}'")))?;
+            if pid == 0 {
+                return Err(HttpError::bad_request("pid must be greater than zero"));
+            }
+            targets.push_pid(pid);
+        }
+    }
+    for (name, slot) in [
+        ("process", &mut targets.processes),
+        ("window", &mut targets.windows),
+        ("application", &mut targets.applications),
+    ] {
+        if let Some(value) = request.query.get(name) {
+            if value.trim().is_empty() {
+                return Err(HttpError::bad_request(format!("empty {name}")));
+            }
+            slot.push(value.clone());
+        }
+    }
+    Ok(targets)
+}
+
+fn query_items(
+    request: &Request,
+    sections: Sections,
+) -> std::result::Result<Vec<String>, HttpError> {
+    let raw = request
+        .query
+        .get("items")
+        .or_else(|| request.query.get("item"));
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let values: Vec<String> = raw
+        .split(',')
+        .map(|value| value.trim().to_string())
+        .collect();
+    let resolved = items::resolve_many(&values, sections).map_err(HttpError::bad_request)?;
+    Ok(resolved.into_iter().map(items::qualified).collect())
 }
 
 fn query_level(request: &Request) -> std::result::Result<Level, HttpError> {
@@ -842,9 +908,13 @@ fn collect(
     state: &State,
     sections: Sections,
     level: Level,
+    query_targets: &Targets,
+    query_items: &[String],
 ) -> std::result::Result<Report, HttpError> {
+    let mut targets = state.options.targets.clone();
+    targets.merge(query_targets);
     let key = format!("{}:{}", sections.letters(), level.name());
-    if state.options.cache_ttl_ms > 0 {
+    if targets.is_empty() && query_items.is_empty() && state.options.cache_ttl_ms > 0 {
         let cache = state
             .cache
             .lock()
@@ -868,11 +938,13 @@ fn collect(
     let mut request = request;
     request.cpu_sample_ms = state.options.cpu_sample_ms;
     request.device_limit = state.options.device_limit;
+    request.targets = targets.clone();
+    request.items = query_items.to_vec();
     let mut report = Engine::collect(&request);
     report.level = level.name().to_string();
     report.sections = sections.names().into_iter().map(str::to_string).collect();
 
-    if state.options.cache_ttl_ms > 0 {
+    if targets.is_empty() && query_items.is_empty() && state.options.cache_ttl_ms > 0 {
         let mut cache = state
             .cache
             .lock()

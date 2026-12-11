@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use mi_core::render::Format;
-use mi_core::{Level, PrivacyMode};
+use mi_core::{Language, Level, PrivacyMode};
 
 use crate::app::{AppError, Result};
 use crate::args::{Args, ColorChoice};
@@ -18,6 +18,7 @@ pub struct Settings {
     pub level: Level,
     pub color: ColorChoice,
     pub privacy: PrivacyMode,
+    pub language: Language,
     pub refresh_seconds: u64,
     pub cpu_sample_ms: u64,
     pub device_limit: usize,
@@ -50,6 +51,7 @@ impl Default for Settings {
             level: Level::Normal,
             color: ColorChoice::Auto,
             privacy: PrivacyMode::Standard,
+            language: Language::Auto,
             refresh_seconds: 2,
             cpu_sample_ms: 120,
             device_limit: 500,
@@ -84,6 +86,7 @@ struct FileConfig {
     level: Option<String>,
     color: Option<String>,
     privacy: Option<String>,
+    lang: Option<String>,
     refresh_seconds: Option<u64>,
     cpu_sample_ms: Option<u64>,
     device_limit: Option<usize>,
@@ -168,6 +171,10 @@ fn merge_file(settings: &mut Settings, file: FileConfig) -> Result<()> {
     if let Some(value) = file.device_limit {
         settings.device_limit = value;
     }
+    if let Some(value) = file.lang {
+        settings.language = Language::from_name(&value)
+            .ok_or_else(|| AppError::runtime(format!("config: unknown language '{value}'")))?;
+    }
     if let Some(value) = file.server.port {
         settings.server.port = value;
     }
@@ -218,6 +225,10 @@ fn apply_environment(settings: &mut Settings) -> Result<()> {
             AppError::runtime(format!("MI_PRIVACY: unknown privacy mode '{value}'"))
         })?;
     }
+    if let Ok(value) = std::env::var("MI_LANG") {
+        settings.language = Language::from_name(&value)
+            .ok_or_else(|| AppError::runtime(format!("MI_LANG: unknown language '{value}'")))?;
+    }
     if let Ok(value) = std::env::var("MI_REFRESH_SECONDS") {
         settings.refresh_seconds = parse_number(&value)?;
     }
@@ -265,6 +276,9 @@ fn apply_args(settings: &mut Settings, args: &Args) -> Result<()> {
     }
     if args.privacy.is_some() {
         settings.privacy = args.privacy.unwrap_or_default();
+    }
+    if args.language.is_some() {
+        settings.language = args.language.unwrap_or_default();
     }
     if let Some(value) = args.refresh {
         settings.refresh_seconds = value;
@@ -376,6 +390,7 @@ fn canonical_panel(name: &str) -> Option<&'static str> {
         "driver" | "drivers" | "drv" => "driver",
         "problem" | "problems" | "prob" | "prb" | "issue" => "problem",
         "health" | "hlt" => "health",
+        "app" | "apps" | "application" | "process" | "processes" | "window" | "windows" => "app",
         _ => return None,
     })
 }
@@ -475,6 +490,7 @@ pub fn init(path: &Path, force: bool) -> Result<()> {
         "level": "normal",
         "color": "auto",
         "privacy": "standard",
+        "lang": "auto",
         "refresh_seconds": 2,
         "cpu_sample_ms": 120,
         "device_limit": 500,
@@ -517,6 +533,7 @@ pub fn describe(loaded: &LoadedConfig) -> serde_json::Value {
         "level": settings.level.name(),
         "color": settings.color.name(),
         "privacy": settings.privacy.name(),
+        "lang": settings.language.name(),
         "refresh_seconds": settings.refresh_seconds,
         "cpu_sample_ms": settings.cpu_sample_ms,
         "device_limit": settings.device_limit,

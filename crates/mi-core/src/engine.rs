@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use crate::collectors::{collect, platform_info};
 use crate::context::Context;
+use crate::diagnostics;
+use crate::inspect::Targets;
 use crate::model::Report;
 use crate::privacy::Privacy;
 use crate::sections::{Level, Sections};
@@ -18,6 +20,10 @@ pub struct Request {
     pub cpu_sample_ms: u64,
     /// Upper bound for inventory device lists.
     pub device_limit: usize,
+    /// Optional application/process/window selection.
+    pub targets: Targets,
+    /// Canonical sub-item focus.
+    pub items: Vec<String>,
     /// Optional fixture root for tests and reproducible reports.
     pub root: Option<PathBuf>,
 }
@@ -30,6 +36,8 @@ impl Default for Request {
             privacy: Privacy::standard(),
             cpu_sample_ms: 120,
             device_limit: 500,
+            targets: Targets::default(),
+            items: Vec::new(),
             root: None,
         }
     }
@@ -71,6 +79,7 @@ impl Engine {
             request.cpu_sample_ms,
             request.device_limit,
         );
+        context = context.with_targets(request.targets.clone());
         if let Some(root) = &request.root {
             context = context.with_root(root.clone());
         }
@@ -87,10 +96,88 @@ impl Engine {
                 .collect(),
         );
         report.generated_at = context.generated_at();
+        report.items = request.items.clone();
 
         collect(&context, request.sections, &mut report);
+        for problem in &mut report.problems {
+            problem.inspect =
+                diagnostics::inspect_commands(&problem.code, problem.device.as_deref());
+        }
+        apply_item_rows(&mut report, &request.items);
         sort_report(&mut report);
         report
+    }
+}
+
+/// Row-level item filters are applied to the report as well as the human
+/// view, so focused JSON/API consumers see the same device/problem sets.
+fn apply_item_rows(report: &mut Report, selected: &[String]) {
+    let has = |qualified: &str| selected.iter().any(|item| item == qualified);
+
+    let device_items = [
+        ("device.pci", "pci"),
+        ("device.usb", "usb"),
+        ("device.platform", "platform"),
+        ("device.acpi", "acpi"),
+    ];
+    if device_items.iter().any(|(item, _)| has(item)) {
+        report.devices.retain(|device| {
+            device_items
+                .iter()
+                .any(|(item, bus)| has(item) && device.bus == *bus)
+        });
+    }
+    if has("device.errors") {
+        report
+            .devices
+            .retain(|device| matches!(device.status.as_str(), "error" | "unbound" | "unknown"));
+    }
+
+    let severity_items = [
+        ("problem.critical", "critical"),
+        ("problem.warning", "warning"),
+        ("problem.info", "info"),
+    ];
+    if severity_items.iter().any(|(item, _)| has(item)) {
+        report.problems.retain(|problem| {
+            severity_items
+                .iter()
+                .any(|(item, severity)| has(item) && problem.severity == *severity)
+        });
+    }
+
+    let sensor_items = [
+        ("sensor.temp", "temperature"),
+        ("sensor.fan", "fan"),
+        ("sensor.voltage", "voltage"),
+        ("sensor.power", "power"),
+        ("sensor.current", "current"),
+    ];
+    if sensor_items.iter().any(|(item, _)| has(item)) {
+        report.sensors.retain(|sensor| {
+            sensor_items
+                .iter()
+                .any(|(item, kind)| has(item) && sensor.kind == *kind)
+        });
+    }
+
+    let app_process = has("app.process") || has("app.cpu") || has("app.memory") || has("app.pid");
+    let app_window = has("app.window");
+    if app_window && !app_process {
+        report.processes.clear();
+    }
+    if app_process && !app_window {
+        report.windows.clear();
+    }
+
+    if has("driver.module") {
+        report.drivers.retain(|driver| driver.kind == "module");
+    }
+    if has("driver.loaded") {
+        report.drivers.retain(|driver| driver.loaded);
+    }
+    if has("driver.bound") {
+        report.drivers.retain(|driver| driver.devices > 0);
     }
 }
 
@@ -111,6 +198,20 @@ fn sort_report(report: &mut Report) {
             .devices
             .cmp(&left.devices)
             .then_with(|| left.name.cmp(&right.name))
+    });
+    report.processes.sort_by(|left, right| {
+        right
+            .cpu_percent
+            .unwrap_or(0.0)
+            .total_cmp(&left.cpu_percent.unwrap_or(0.0))
+            .then_with(|| right.memory_bytes.cmp(&left.memory_bytes))
+            .then_with(|| left.pid.cmp(&right.pid))
+    });
+    report.windows.sort_by(|left, right| {
+        right
+            .focused
+            .cmp(&left.focused)
+            .then_with(|| left.title.cmp(&right.title))
     });
     report
         .disks

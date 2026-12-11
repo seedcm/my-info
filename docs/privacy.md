@@ -24,11 +24,16 @@
   USB serials and Windows PnP instance paths are masked.
 - Problems derived from the above, such as missing drivers, unknown IDs, thermal thresholds,
   low disk space and battery degradation.
+- App inspection: PID, process name, owner UID (masked by default), CPU time/usage, memory,
+  threads, start time, executable name, window title/class and geometry. Command arguments
+  are only shown with `--reveal`.
 
 ## What is not collected
 
-- User names, home directory contents, shell history, environment secrets.
-- E-mail addresses, domains, Wi-Fi SSIDs, browser data, clipboard, keystrokes.
+- Home directory contents, shell history, environment secrets, process environment blocks,
+  clipboard, keystrokes, browser history and document contents. Process owner names are read
+  only for the app inspector and are masked by default.
+- E-mail addresses, domains, Wi-Fi SSIDs, browser data.
 - Files outside `/proc`, `/sys`, the fixed config location and the user-selected output path.
 - Password hashes, SSH keys, tokens or credentials from other applications.
 - Public IP addresses (no external service is contacted).
@@ -44,6 +49,10 @@
 | Hostname | first character + stars | hidden | shown |
 | IPv4/IPv6 | shown | hidden | shown |
 | Home directory component | hidden | hidden | shown |
+| Process owner | `<redacted>` | `<redacted>` | user name |
+| Process command | executable only | `<redacted>` | full command line |
+| Window title | shown (user/host/path masked) | `<redacted>` | shown |
+| Window class / app | shown | shown | shown |
 | Windows PnP instance segment | truncated | truncated | shown |
 | Device model/product names | shown | shown | shown |
 | Driver/module names | shown | shown | shown |
@@ -54,6 +63,9 @@ inventory to be useful. Serial numbers and instance paths are the identifying va
 
 ## Enforcement
 
+- App collectors additionally use `Privacy::text`/`path` for titles and commands; standard
+  mode keeps window titles because they are needed to select a target, while strict mode
+  redacts them. Process command arguments require `--reveal`.
 - Collectors call `Privacy::serial`, `mac`, `hostname`, `ip`, `path` and `device_id` at the
   point where values enter the report. Rendering cannot accidentally re-expose raw values.
 - The report's `privacy` field is `standard`, `strict` or `revealed` so consumers can tell

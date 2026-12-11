@@ -25,6 +25,10 @@ pub fn render(view: &View, options: &RenderOptions, plain: bool) -> String {
             output.push_str(&paint(color, DIM, line));
             output.push('\n');
         }
+        if view.lock {
+            output.push_str(&paint(color, YELLOW, "🔒 LOCKED / 已锁定"));
+            output.push('\n');
+        }
         output.push('\n');
     }
 
@@ -37,7 +41,7 @@ pub fn render(view: &View, options: &RenderOptions, plain: bool) -> String {
 
     if !options.quiet && !view.notes.is_empty() {
         output.push('\n');
-        output.push_str(&paint(color, BOLD, "Notes"));
+        output.push_str(&paint(color, BOLD, &view.language.label("Notes")));
         output.push('\n');
         for note in &view.notes {
             let note = util::sanitize_line(note);

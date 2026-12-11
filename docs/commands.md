@@ -3,7 +3,7 @@
 ## Grammar
 
 ```text
-mi [COMMAND] [MAIN...] [secondary...] [-flags...]
+mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 ```
 
 The parser follows this order:
@@ -16,7 +16,13 @@ The parser follows this order:
 4. Dashed options are parsed anywhere before `--`. `--` ends option parsing.
 5. After a command, a multi-character domain name (such as `disk` in `mi watch disk`) selects
    that section. Uppercase groups remain the formal specification syntax.
-6. Any other non-empty token is an error, except a help topic after `mi help`.
+6. A known sub-item (for example `usage` in `mi cpu usage`) focuses the section. For a
+   single-section command, sub-items win over a colliding section name (`mi app cpu` means
+   the app CPU item). Use `--item section.item` for an explicit qualified form.
+7. `--pid`, `--process`, `--window` and `--application` select app targets and add the app
+   section automatically.
+8. Any other non-empty token is an error, except a help topic after `mi help`; a trailing `?`
+   or `--help` shows help for the resolved combination.
 
 If no command is given:
 
@@ -47,6 +53,8 @@ precedence over MAIN.
 | `driver` | `drv` | driver |
 | `problem` | `prob`, `prb`, `issue` | problem |
 | `health` | `hlt`, `check` | health |
+| `app` | `process`, `ps`, `task` | app (processes + windows) |
+| `explain` | `why`, `inspect`, `diagnose` | none |
 | `serve` | `srv` | server, all |
 | `ui` | `win`, `window` | server, all |
 | `watch` | `mon` | all, live |
@@ -62,7 +70,7 @@ precedence over MAIN.
 
 | Letter | Domain | Notes |
 | --- | --- | --- |
-| `A` | all | All 13 sections |
+| `A` | all | All 14 sections |
 | `S` | system | OS, firmware, board, chassis, timezone |
 | `C` | cpu | Model, topology, frequencies, caches, features |
 | `M` | memory | RAM, swap, modules, NUMA |
@@ -74,6 +82,7 @@ precedence over MAIN.
 | `B` | battery | AC and battery devices |
 | `E` | device | PCI, USB, platform and ACPI devices |
 | `R` | driver | Loaded modules and bound drivers |
+| `W` | app | Processes, windows and live application activity |
 | `P` | problem | Derived findings with severities |
 | `H` | health | Aggregated checks |
 
@@ -121,10 +130,38 @@ precedence over MAIN.
 | Option | Description |
 | --- | --- |
 | `--sections <list>` | comma-separated names or letters; overrides MAIN |
-| `-f, --filter <text>` | case-insensitive filter for device/driver/problem tables |
-| `-L, --limit <n>` | inventory device cap (1-5000; default 500) |
+| `-f, --filter <text>` | case-insensitive filter for device/driver/problem/process/window tables |
+| `-L, --limit <n>` | inventory device/process cap (1-5000; default 500) |
 | `--device-limit <n>` | same as `--limit` |
-| `--cpu-sample-ms <0-2000>` | CPU utilisation sample window; `0` disables sampling |
+| `--cpu-sample-ms <0-2000>` | CPU/process utilisation sample window; `0` disables sampling |
+| `--item, -I <name>` | focus a sub-item; repeatable and composable (`cpu.usage`) |
+| `--pid <pid>` | select process by PID (comma-separated) |
+| `--process <name>` | select process by name/command substring |
+| `--window <text>` | select window by title/class substring |
+| `--application <name>` | select application/process/window by name |
+| `--lock[=N]`, `-lockN` | pin focus, implies watch, refresh every N seconds |
+| `--lang <auto/en/zh/both>` | output labels; help remains bilingual |
+
+### Items and targets
+
+Sub-items select rendered fields, tables, columns or rows. They work in text/CSV/Markdown/HTML;
+JSON keeps the stable field set, filters row-level lists (devices, problems, sensors, processes,
+windows, drivers) and records focus in `items`. Bare item names must be unique in the selected
+section; otherwise use `section.item`.
+
+```bash
+mi cpu usage
+mi cpu usage freq
+mi display fps
+mi device pci
+mi problem warning
+mi app --process firefox cpu -lock2
+mi app --window YouTube --item app.window -lock1
+mi app --pid 123 --application firefox --lang both
+```
+
+Target filters are unioned. `--lock`/`-lockN` need an interactive terminal and only support
+text or plain output; they cannot write a file or run with server/config commands.
 
 ### Privacy
 
@@ -165,7 +202,9 @@ precedence over MAIN.
 
 | Option | Description |
 | --- | --- |
-| `-h, --help` | general help, or command help when after a command |
+| `-h, --help` | general help, command help, or resolved combination help |
+| `?` | trailing combination help after a command |
+| `explain` | `mi explain <code|item|command>` for diagnostics |
 | `-V, --version` | version |
 | `-v, --verbose` | verbose diagnostics |
 | `-w, --watch` | terminal refresh mode |
@@ -190,7 +229,7 @@ Path resolution order:
 Precedence: CLI > environment > config file > built-in defaults. The config file never
 contains a token. `mi config --init` writes mode `0600` on Unix.
 
-Environment variables: `MI_CONFIG`, `MI_FORMAT`, `MI_LEVEL`, `MI_COLOR`, `MI_PRIVACY`,
+Environment variables: `MI_CONFIG`, `MI_FORMAT`, `MI_LEVEL`, `MI_COLOR`, `MI_LANG`, `MI_PRIVACY`,
 `MI_REFRESH_SECONDS`, `MI_CPU_SAMPLE_MS`, `MI_DEVICE_LIMIT`, `MI_PORT`, `MI_BIND`,
 `MI_ALLOW_ORIGIN`, `MI_CACHE_TTL_MS`, `MI_RATE_LIMIT`, `MI_API_TOKEN`, `NO_COLOR`,
 `COLUMNS`.
@@ -208,6 +247,10 @@ mi all SCM
 mi device a
 mi device --filter usb
 mi problem -j
+mi problem -d
+mi explain pci.no_driver
+mi cpu usage --lang both
+mi app --process firefox cpu -lock2
 mi --sections cpu,memory -j
 mi watch cpu -i 1
 mi serve -p 8787 --open

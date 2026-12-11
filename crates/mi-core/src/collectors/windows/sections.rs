@@ -8,8 +8,8 @@ use crate::context::Context;
 use crate::hwdb;
 use crate::model::{
     BatteryInfo, BatteryReport, BoardInfo, CacheInfo, CpuInfo, DeviceInfo, DiskInfo, DisplayInfo,
-    DriverInfo, FirmwareInfo, GpuInfo, MemoryInfo, MemoryModule, MountInfo, NetworkInfo, Report,
-    SensorInfo, SystemInfo, device_status,
+    DriverInfo, FirmwareInfo, GpuInfo, MemoryInfo, MemoryModule, MountInfo, NetworkInfo,
+    ProcessInfo, Report, SensorInfo, SystemInfo, WindowInfo, device_status,
 };
 use crate::time;
 use crate::util;
@@ -810,6 +810,139 @@ pub(super) fn hardware_ids(value: &str) -> (Option<String>, Option<String>) {
         (find("VID_"), find("PID_"))
     } else {
         (None, None)
+    }
+}
+
+pub fn app(ctx: &Context, report: &mut Report) {
+    let snapshot = ps::snapshot(ctx);
+    let data = &snapshot.data;
+    let processes = ps::array(data, "processes");
+    let now = time::unix_secs(ctx.now);
+    let mut rows: Vec<(ProcessInfo, Vec<WindowInfo>)> = Vec::new();
+    for process in processes {
+        let Some(pid) = ps::u64(process, "Id").and_then(|value| u32::try_from(value).ok()) else {
+            continue;
+        };
+        let name = ps::string(process, "ProcessName").unwrap_or_else(|| format!("pid {pid}"));
+        let path = ps::string(process, "Path");
+        let title = ps::string(process, "MainWindowTitle").filter(|value| !value.is_empty());
+        let command = command_text(ctx, &name, path.as_deref());
+        let matched = ctx.targets.is_empty()
+            || ctx
+                .targets
+                .matches(pid, &name, &command, Some(&name), title.as_deref());
+        if !matched {
+            continue;
+        }
+        let cpu_seconds = ps::f64(process, "CPU");
+        let started = process.get("StartTime").and_then(ps::date_epoch);
+        let elapsed = started
+            .filter(|start| *start > 0)
+            .map(|start| (now as i64).saturating_sub(start))
+            .filter(|seconds| *seconds > 0);
+        let cpu_percent = cpu_seconds
+            .zip(elapsed)
+            .map(|(seconds, elapsed)| (seconds / elapsed as f64 * 100.0) as f32)
+            .filter(|value| value.is_finite());
+        let mut windows = Vec::new();
+        if let Some(title) = &title {
+            windows.push(WindowInfo {
+                id: format!("win:{pid}"),
+                title: util::sanitize_line(&ctx.privacy.title(title)),
+                class: Some(name.clone()),
+                application: Some(name.clone()),
+                pid: Some(pid),
+                workspace: None,
+                monitor: None,
+                x: None,
+                y: None,
+                width: None,
+                height: None,
+                refresh_hz: None,
+                focused: false,
+                mapped: true,
+                hidden: false,
+            });
+        }
+        rows.push((
+            ProcessInfo {
+                pid,
+                name: name.clone(),
+                application: Some(name),
+                user: None,
+                state: Some(
+                    if ps::boolean(process, "Responding").unwrap_or(true) {
+                        "running"
+                    } else {
+                        "not responding"
+                    }
+                    .to_string(),
+                ),
+                cpu_percent,
+                cpu_time_ms: cpu_seconds.map(|value| (value * 1000.0) as u64),
+                memory_bytes: ps::u64(process, "WorkingSet64"),
+                virtual_bytes: ps::u64(process, "PrivateMemorySize64"),
+                threads: ps::u64(process, "ThreadCount")
+                    .and_then(|value| u32::try_from(value).ok()),
+                started_at: started.map(|epoch| {
+                    time::iso8601(
+                        std::time::UNIX_EPOCH + std::time::Duration::from_secs(epoch.max(0) as u64),
+                    )
+                }),
+                command: Some(command),
+                window_count: 0,
+            },
+            windows,
+        ));
+    }
+
+    let limit = if ctx.device_limit >= 500 {
+        20
+    } else {
+        ctx.device_limit.clamp(1, 200)
+    };
+    rows.sort_by(|left, right| {
+        right
+            .0
+            .cpu_percent
+            .unwrap_or(0.0)
+            .total_cmp(&left.0.cpu_percent.unwrap_or(0.0))
+            .then_with(|| right.0.memory_bytes.cmp(&left.0.memory_bytes))
+    });
+    rows.truncate(limit);
+    let selected_pids: std::collections::HashSet<u32> =
+        rows.iter().map(|(process, _)| process.pid).collect();
+    for (process, windows) in &mut rows {
+        process.window_count = windows.len();
+        report.windows.extend(windows.drain(..));
+    }
+    report.processes = rows.into_iter().map(|(process, _)| process).collect();
+    if !ctx.targets.is_empty() {
+        report
+            .windows
+            .retain(|window| window.pid.is_some_and(|pid| selected_pids.contains(&pid)));
+    }
+    report
+        .windows
+        .sort_by(|left, right| left.title.cmp(&right.title));
+}
+
+fn command_text(ctx: &Context, name: &str, path: Option<&str>) -> String {
+    if ctx.privacy.reveal {
+        return ctx.privacy.path(path.unwrap_or(name));
+    }
+    if ctx.privacy.mode == crate::privacy::PrivacyMode::Strict {
+        return "<redacted>".to_string();
+    }
+    match path {
+        Some(path) => {
+            let base = std::path::Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(path);
+            format!("{base} …")
+        }
+        None => format!("{name} …"),
     }
 }
 

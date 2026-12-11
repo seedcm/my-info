@@ -1,6 +1,7 @@
 //! Render a report as text, JSON, CSV, Markdown or HTML.
 
 use crate::error::Result;
+use crate::lang::Language;
 use crate::model::Report;
 use crate::sections::Level;
 
@@ -80,6 +81,10 @@ pub struct RenderOptions {
     pub quiet: bool,
     pub compact: bool,
     pub level: Level,
+    /// Canonical sub-item keys ("cpu.usage"). Empty means the full section.
+    pub items: Vec<String>,
+    pub language: Language,
+    pub lock: bool,
 }
 
 impl Default for RenderOptions {
@@ -91,6 +96,9 @@ impl Default for RenderOptions {
             quiet: false,
             compact: false,
             level: Level::Normal,
+            items: Vec::new(),
+            language: Language::Auto,
+            lock: false,
         }
     }
 }

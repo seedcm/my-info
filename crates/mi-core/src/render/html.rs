@@ -14,6 +14,9 @@ pub fn render(view: &View) -> String {
         for line in &view.subtitle {
             output.push_str(&format!("<p class=\"sub\">{}</p>\n", escape(line)));
         }
+        if view.lock {
+            output.push_str("<p class=\"sub\">🔒 LOCKED / 已锁定</p>\n");
+        }
     }
     for section in &view.sections {
         output.push_str("<section>\n");
@@ -60,7 +63,10 @@ pub fn render(view: &View) -> String {
         output.push_str("</section>\n");
     }
     if !view.notes.is_empty() {
-        output.push_str("<section><h2>Notes</h2><ul>\n");
+        output.push_str(&format!(
+            "<section><h2>{}</h2><ul>\n",
+            escape(&view.language.label("Notes"))
+        ));
         for note in &view.notes {
             output.push_str(&format!("<li>{}</li>\n", escape(note)));
         }

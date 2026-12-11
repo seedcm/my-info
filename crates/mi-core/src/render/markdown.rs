@@ -9,6 +9,9 @@ pub fn render(view: &View) -> String {
         for line in &view.subtitle {
             output.push_str(&format!("_{line}_  \n"));
         }
+        if view.lock {
+            output.push_str("**🔒 LOCKED / 已锁定**  \n");
+        }
         output.push('\n');
     }
 
@@ -56,7 +59,7 @@ pub fn render(view: &View) -> String {
     }
 
     if !view.notes.is_empty() {
-        output.push_str("## Notes\n\n");
+        output.push_str(&format!("## {}\n\n", view.language.label("Notes")));
         for note in &view.notes {
             output.push_str(&format!("- {}\n", escape(note)));
         }

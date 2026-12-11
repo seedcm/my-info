@@ -89,6 +89,11 @@ pub fn collectors() -> Vec<Box<dyn Collector>> {
             apply: sections::device,
         }),
         Box::new(Backend {
+            id: "windows.app",
+            sections: Sections::APP,
+            apply: sections::app,
+        }),
+        Box::new(Backend {
             id: "windows.driver",
             sections: Sections::DRIVER,
             apply: sections::driver,

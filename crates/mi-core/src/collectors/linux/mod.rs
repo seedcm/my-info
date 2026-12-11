@@ -6,6 +6,7 @@
 
 use super::Collector;
 
+mod app;
 mod battery;
 mod cpu;
 mod device;
@@ -32,6 +33,7 @@ pub fn collectors() -> Vec<Box<dyn Collector>> {
         Box::new(display::DisplayCollector),
         Box::new(sensor::SensorCollector),
         Box::new(battery::BatteryCollector),
+        Box::new(app::AppCollector),
         Box::new(device::DeviceCollector),
         Box::new(driver::DriverCollector),
         Box::new(problem::ProblemCollector),

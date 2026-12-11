@@ -38,7 +38,7 @@ curl "http://127.0.0.1:8787/api/v1/cpu?token=TOKEN"
 | GET | `/healthz` | `ok` plain-text liveness probe |
 | GET | `/api/v1` | Service metadata and endpoint list |
 | GET | `/api/v1/report` | Report; supports `sections`, `level`, `compact` |
-| GET | `/api/v1/<section>` | One section (system, cpu, memory, gpu, disk, network, display, sensor, battery, device, driver, problem, health) |
+| GET | `/api/v1/<section>` | One section (system, cpu, memory, gpu, disk, network, display, sensor, battery, device, driver, app, problem, health) |
 | GET | `/api/v1/metrics` | Prometheus exposition text |
 | GET | `/` | Dashboard HTML |
 | GET | `/app.js`, `/style.css`, `/favicon.svg` | Static UI assets |
@@ -52,14 +52,22 @@ HEAD is supported. Other methods return `405`. OPTIONS is used for CORS prefligh
 | `sections` | comma-separated names or letters, e.g. `system,cpu` or `SC` | all |
 | `level` | `brief`, `normal`, `detail`, `all` | `normal` |
 | `compact` | `1`, `true`, `yes` | pretty JSON |
+| `items` | comma-separated sub-item keys, e.g. `cpu.usage` or `device.pci` | none |
+| `pid` | process ID(s), comma-separated | none |
+| `process` | process name/command substring | none |
+| `window` | window title/class substring | none |
+| `application` | application name substring | none |
 
-Unknown sections or levels return `400`.
+Unknown sections, levels or items return `400`. Item selection filters row-level data and lists
+the focus in `items`; JSON keeps its stable field set.
 
 ### Examples
 
 ```bash
 curl -s "http://127.0.0.1:8787/api/v1/report?sections=cpu,memory&level=detail&compact=1"
 curl -s http://127.0.0.1:8787/api/v1/problem
+curl -s "http://127.0.0.1:8787/api/v1/app?process=firefox&compact=1"
+curl -s "http://127.0.0.1:8787/api/v1/device?items=device.pci&compact=1"
 curl -s -H "X-API-Token: TOKEN" http://127.0.0.1:8787/api/v1/report?sections=all
 curl -s http://127.0.0.1:8787/api/v1/metrics
 ```
@@ -77,6 +85,7 @@ Top-level fields:
 | `privacy` | string | `standard`, `strict` or `revealed` |
 | `level` | string | requested detail level |
 | `sections` | string[] | requested sections |
+| `items` | string[] | focused sub-items, when requested |
 | `notes` | string[] | limitations and collection notes |
 | `system` | object? | OS, firmware, board, chassis |
 | `cpu` | object? | processor details |
@@ -89,6 +98,8 @@ Top-level fields:
 | `battery` | object? | AC state and batteries |
 | `devices` | array | PCI/USB/platform/ACPI inventory |
 | `drivers` | array | modules and drivers |
+| `processes` | array | selected processes, CPU/memory/command |
+| `windows` | array | selected windows, title/class/geometry |
 | `problems` | array | findings |
 | `health` | object? | aggregated checks |
 
@@ -127,8 +138,16 @@ Device: `id`, `bus`, `address`, `name`, `vendor`, `vendor_id`, `device_id`, `cla
 
 Driver: `name`, `kind`, `version`, `vendor`, `devices`, `loaded`.
 
+Process: `pid`, `name`, `application`, `user`, `state`, `cpu_percent`, `cpu_time_ms`,
+`memory_bytes`, `virtual_bytes`, `threads`, `started_at`, `command`, `window_count`.
+`cpu_percent` is sampled over `--cpu-sample-ms`; with `0` it is omitted.
+
+Window: `id`, `title`, `class`, `application`, `pid`, `workspace`, `monitor`, `x`, `y`,
+`width`, `height`, `refresh_hz`, `focused`, `mapped`, `hidden`. Titles follow privacy mode;
+`--strict` redacts them.
+
 Problem: `code`, `severity` (`info`, `warning`, `critical`), `title`, `detail`, `device`,
-`source`.
+`source`, `inspect[]` (read-only diagnostic commands).
 
 Health: `status`, `issues`, `warnings`, `criticals`, `checks[]`.
 
@@ -205,10 +224,12 @@ The dashboard accepts:
 
 | Parameter | Meaning |
 | --- | --- |
-| `panel` | overview, system, cpu, memory, gpu, disk, network, display, sensor, battery, device, driver, problem, health |
+| `panel` | overview, system, cpu, memory, gpu, disk, network, display, sensor, battery, device, driver, app, problem, health |
+| `pid`, `process`, `window`, `application` | app target filters; forwarded to the API |
 | `mode=window` | hide navigation and show one pinned panel |
 | `refresh` | seconds, `0` disables auto refresh |
 | `title` | window title |
+| `lang` | `en`, `zh` or `both`; dashboard label language (default `both`) |
 | `#token=...` | fragment token; stored in sessionStorage and removed from the URL |
 
 Examples:

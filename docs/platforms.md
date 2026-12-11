@@ -4,7 +4,7 @@
 
 | Platform | Backend | Status | Runtime requirements |
 | --- | --- | --- | --- |
-| Linux | `/proc`, `/sys`, `df`, `ip`, `pci.ids` | Complete | Standard procfs/sysfs; no root |
+| Linux | `/proc`, `/sys`, `df`, `ip`, `hyprctl`/`wmctrl`, `pci.ids` | Complete | Standard procfs/sysfs; no root; window tool optional |
 | Windows | PowerShell/CIM | Implemented, cross-checked | Windows PowerShell 5.1+; CIM/WMI |
 | Android | `/proc`, `/sys`, `getprop`, `wm` | Buildable | Termux/native binary; SELinux limits |
 | OpenHarmony | `/proc`, `/sys`, `param` | Buildable | OHOS NDK; restricted `/sys` |
@@ -23,6 +23,8 @@
 - DRM connectors and EDID from `/sys/class/drm`.
 - hwmon and thermal zones from `/sys/class/hwmon` and `/sys/class/thermal`.
 - Power supplies from `/sys/class/power_supply`.
+- Processes from `/proc/<pid>/status|stat|cmdline`; window list from `hyprctl clients -j`
+  (Hyprland) or `wmctrl -lp` (X11). Missing window tools only disable the window table.
 - Network from `/sys/class/net`, `/proc/net/route`, `ip -o -4 addr`,
   `/proc/net/fib_trie` (fallback), `/proc/net/if_inet6` and `/proc/net/wireless`.
 
@@ -34,6 +36,9 @@
   detection but does not try to escape the namespace.
 - Network filesystems can make `df` slow; it uses fixed invocations and can be skipped when
   unavailable. Bind mounts omitted by a plain `df` are queried in one extra call.
+- Process names, PIDs, window titles and geometry depend on kernel permissions and the
+  compositor; `--strict` redacts command lines, user names and window titles. Window titles
+  are shown in standard mode because they are the primary way to choose a target.
 - Friendly PCI/USB names use the distribution databases:
   `/usr/share/hwdata/pci.ids`, `/usr/share/misc/pci.ids`, `/usr/share/pci.ids`;
   `/usr/share/hwdata/usb.ids`, `/usr/share/misc/usb.ids`, `/var/lib/usbutils/usb.ids`.
@@ -76,7 +81,9 @@ The binary embeds one fixed PowerShell script, encodes it as UTF-16LE/base64 and
   `Win32_LogicalDiskToPartition`, `Get-PhysicalDisk`;
 - `Win32_NetworkAdapter`, `Win32_NetworkAdapterConfiguration`;
 - `Win32_Battery`, `MSAcpi_ThermalZoneTemperature`;
-- `Win32_PnPEntity`, `Win32_PnPSignedDriver`, `Win32_SystemDriver`.
+- `Win32_PnPEntity`, `Win32_PnPSignedDriver`, `Win32_SystemDriver`;
+- `Get-Process` for process CPU time, working set, threads, start time, command path and
+  `MainWindowTitle`; windows are derived from GUI processes.
 
 The snapshot is one JSON object, cached per report. The process has a 25-second timeout and
 does not use the shell. Names, versions and error codes are mapped in Rust; the same privacy
@@ -92,6 +99,8 @@ policy applies (including masking the instance part of PnP device IDs).
 - Temperature data depends on ACPI thermal zones and is often absent on desktops.
 - GPU VRAM is limited by `AdapterRAM` precision; NVIDIA/AMD runtime telemetry is not available
   without vendor tools, which are intentionally not called.
+- Process CPU is a lifetime/start-time average on Windows; window geometry and class are not
+  available from `Get-Process`. Use `--process`, `--application` or `--pid` to target a GUI app.
 
 ### Build
 
@@ -133,6 +142,8 @@ shell/Termux, and use `mi serve` for a browser dashboard.
 
 - `/proc` provides CPU, memory, load, mounts and network; some files are hidden by SELinux.
 - `/sys/class/power_supply`, `/sys/class/thermal` and some hwmon paths usually work.
+- `/proc/<pid>` exposes the app's own process tree; other apps require permission. Window
+  enumeration is usually unavailable in the app sandbox, so `mi app` may show processes only.
 - `getprop` supplies product, build and timezone fields; `wm size` supplies the internal
   display resolution when `/sys/class/drm` is not available.
 - PCI/USB trees are absent or restricted on most phones; these sections can be empty.

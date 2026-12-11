@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use mi_core::render::{self, Format, RenderOptions};
-use mi_core::{Engine, Level, Privacy, Request, Sections};
+use mi_core::{Engine, Language, Level, Privacy, Request, Sections};
 
 use crate::app::{AppError, Result};
 use crate::args::{Args, ColorChoice, Command};
@@ -23,11 +23,7 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
         return Ok(0);
     }
     if args.help {
-        let topic = args
-            .topic
-            .as_deref()
-            .or_else(|| (args.command != Command::Summary).then(|| args.command.name()));
-        let text = help::text(topic)?;
+        let text = help::context(&args)?;
         write_stdout(&text)?;
         return Ok(0);
     }
@@ -55,10 +51,15 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
         );
     }
 
+    if args.watch && args.command != Command::Watch && args.command != Command::Export {
+        return watch(&args, settings);
+    }
+
     match args.command {
         Command::Config => show_config(&args, &loaded),
         Command::Caps => show_caps(&args, settings),
         Command::SelfTest => selftest(),
+        Command::Explain => explain(&args),
         Command::Serve => serve(&args, settings, false),
         Command::Ui => serve(&args, settings, true),
         Command::Watch => watch(&args, settings),
@@ -77,7 +78,8 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
         | Command::Device
         | Command::Driver
         | Command::Problem
-        | Command::Health => show_report(&args, settings),
+        | Command::Health
+        | Command::App => show_report(&args, settings),
         Command::Version | Command::Help | Command::License => Ok(0),
     }
 }
@@ -129,6 +131,13 @@ fn export(args: &Args, settings: &Settings) -> Result<u8> {
     Ok(0)
 }
 
+fn explain(args: &Args) -> Result<u8> {
+    let topic = args.topic.as_deref().unwrap_or("");
+    let text = help::explain(topic)?;
+    write_stdout(&text)?;
+    Ok(0)
+}
+
 fn watch(args: &Args, settings: &Settings) -> Result<u8> {
     if !std::io::stdout().is_terminal() {
         return Err(AppError::usage(
@@ -148,8 +157,13 @@ fn watch(args: &Args, settings: &Settings) -> Result<u8> {
         let report = Engine::collect(&request);
         let rendered = render::render(&report, format, &options)?;
         let clear = "\x1b[2J\x1b[H";
+        let lock = if args.lock {
+            "🔒 LOCKED / 已锁定 · "
+        } else {
+            ""
+        };
         let footer = format!(
-            "Refreshing every {}s · collected in {} ms · Ctrl+C to stop",
+            "{lock}Refreshing every {}s · collected in {} ms · Ctrl+C to stop",
             settings.refresh_seconds.max(1),
             started.elapsed().as_millis()
         );
@@ -173,30 +187,42 @@ fn serve(args: &Args, settings: &Settings, ui: bool) -> Result<u8> {
         rate_limit_per_min: settings.server.rate_limit_per_min,
         cpu_sample_ms: settings.cpu_sample_ms,
         device_limit: settings.device_limit,
+        targets: args.targets.clone(),
         quiet: args.quiet,
         verbose: args.verbose,
     };
     let open = args.open.unwrap_or(ui);
-    let panels = settings.ui.panels.clone();
+    let mut panels = settings.ui.panels.clone();
+    if ui && panels.is_empty() && !args.targets.is_empty() {
+        panels.push("app".to_string());
+    }
     let custom_title = args.title.clone();
     let app_mode = settings.ui.app_mode;
     let width = settings.ui.window_width;
     let height = settings.ui.window_height;
     let refresh = settings.refresh_seconds;
     let quiet = args.quiet;
+    let ui_lang = match args.language.unwrap_or(settings.language) {
+        Language::En => Some("en"),
+        Language::Zh => Some("zh"),
+        Language::Both => Some("both"),
+        Language::Auto => None,
+    };
     let result = server::run(options, |ready| {
         if quiet && !open {
+            let url = with_language(&ready.url, ui_lang);
             if ready.generated_token {
-                println!("{}", with_token(&ready.url, ready.token.as_deref()));
+                println!("{}", with_token(&url, ready.token.as_deref()));
             } else {
-                println!("{}", ready.url);
+                println!("{url}");
             }
         }
         if !open {
             return;
         }
         if !ui {
-            let url = with_token(&ready.url, ready.token.as_deref());
+            let base = with_language(&ready.url, ui_lang);
+            let url = with_token(&base, ready.token.as_deref());
             if !browser::open(&url, false, width, height) {
                 eprintln!("Open this URL in a browser: {url}");
             }
@@ -208,6 +234,10 @@ fn serve(args: &Args, settings: &Settings, ui: bool) -> Result<u8> {
                 url.push_str("&title=");
                 url.push_str(&percent_encode(title));
             }
+            if let Some(lang) = ui_lang {
+                url.push_str("&lang=");
+                url.push_str(lang);
+            }
             let url = with_token(&url, ready.token.as_deref());
             if !browser::open(&url, app_mode, width, height) {
                 eprintln!("Open this URL in a browser: {url}");
@@ -218,7 +248,14 @@ fn serve(args: &Args, settings: &Settings, ui: bool) -> Result<u8> {
             let title = custom_title
                 .clone()
                 .unwrap_or_else(|| format!("my-info · {}", title_case(panel)));
-            let url = panel_url(&ready.url, panel, refresh, &title, ready.token.as_deref());
+            let url = panel_url(
+                &ready.url,
+                panel,
+                refresh,
+                &title,
+                ui_lang,
+                ready.token.as_deref(),
+            );
             if !browser::open(&url, app_mode, width, height) {
                 eprintln!("Open this URL in a browser: {url}");
             }
@@ -290,6 +327,8 @@ fn selftest() -> Result<u8> {
         privacy,
         cpu_sample_ms: 0,
         device_limit: 100,
+        targets: mi_core::Targets::default(),
+        items: Vec::new(),
         root: None,
     };
     let report = Engine::collect(&request);
@@ -340,6 +379,8 @@ fn build_request(args: &Args, settings: &Settings) -> Request {
         },
         cpu_sample_ms: settings.cpu_sample_ms,
         device_limit: settings.device_limit,
+        targets: args.targets.clone(),
+        items: args.items.clone(),
         root: None,
     }
 }
@@ -376,6 +417,9 @@ fn render_options(args: &Args, settings: &Settings, format: Format) -> RenderOpt
         quiet: args.quiet,
         compact: args.compact,
         level: settings.level,
+        items: args.items.clone(),
+        language: settings.language,
+        lock: args.lock,
     }
 }
 
@@ -454,7 +498,14 @@ fn with_token(url: &str, token: Option<&str>) -> String {
     }
 }
 
-fn panel_url(base: &str, panel: &str, refresh: u64, title: &str, token: Option<&str>) -> String {
+fn panel_url(
+    base: &str,
+    panel: &str,
+    refresh: u64,
+    title: &str,
+    language: Option<&str>,
+    token: Option<&str>,
+) -> String {
     let mut url = format!(
         "{}?panel={}&mode=window&refresh={}&title={}",
         base,
@@ -462,11 +513,25 @@ fn panel_url(base: &str, panel: &str, refresh: u64, title: &str, token: Option<&
         refresh,
         percent_encode(title)
     );
+    if let Some(language) = language {
+        url.push_str("&lang=");
+        url.push_str(language);
+    }
     if let Some(token) = token.filter(|token| !token.is_empty()) {
         url.push_str("#token=");
         url.push_str(&percent_encode(token));
     }
     url
+}
+
+fn with_language(url: &str, language: Option<&str>) -> String {
+    match language {
+        Some(language) => format!(
+            "{url}{}lang={language}",
+            if url.contains('?') { '&' } else { '?' }
+        ),
+        None => url.to_string(),
+    }
 }
 
 fn percent_encode(value: &str) -> String {
@@ -483,10 +548,23 @@ fn percent_encode(value: &str) -> String {
 }
 
 fn title_case(value: &str) -> String {
-    let mut chars = value.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
+    match value {
+        "cpu" => "CPU".to_string(),
+        "gpu" => "GPU".to_string(),
+        "disk" => "Disks".to_string(),
+        "display" => "Displays".to_string(),
+        "sensor" => "Sensors".to_string(),
+        "device" => "Devices".to_string(),
+        "driver" => "Drivers".to_string(),
+        "app" => "Applications".to_string(),
+        "problem" => "Problems".to_string(),
+        _ => {
+            let mut chars = value.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        }
     }
 }
 
@@ -507,6 +585,7 @@ mod tests {
             "cpu",
             2,
             "my-info · CPU",
+            Some("both"),
             Some("secret"),
         );
         assert!(url.contains("panel=cpu"));

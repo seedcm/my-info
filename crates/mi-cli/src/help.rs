@@ -1,7 +1,15 @@
-//! Help and version text.
+//! Help, combination help and problem explanations.
+//!
+//! Every command/option has a Chinese and an English line.  `mi help COMMAND`
+//! shows the command's sub-items; `mi COMMAND ... --help` or a trailing `?`
+//! shows the resolved combination.
+
+use mi_core::diagnostics;
+use mi_core::items;
+use mi_core::{Engine, Level, Privacy, Request, Sections};
 
 use crate::app::{AppError, Result};
-use crate::args::Command;
+use crate::args::{Args, Command};
 
 pub fn version_text() -> String {
     format!(
@@ -14,251 +22,637 @@ pub fn version_text() -> String {
 }
 
 pub fn text(topic: Option<&str>) -> Result<String> {
-    match topic {
-        None => Ok(general()),
-        Some(topic) => {
-            let command = Command::from_name(topic)
-                .ok_or_else(|| AppError::usage(format!("unknown help topic '{topic}'")))?;
-            Ok(command_help(command))
+    let Some(topic) = topic else {
+        return Ok(general());
+    };
+    let mut parts = topic.split_whitespace();
+    let Some(first) = parts.next() else {
+        return Ok(general());
+    };
+    if let Some(command) = Command::from_name(first) {
+        let mut output = command_help(command);
+        let rest: Vec<&str> = parts.collect();
+        if !rest.is_empty() {
+            let query = rest.join(" ");
+            if diagnostics::guide(&query).is_some() {
+                output.push_str(&explain(&query)?);
+            } else {
+                output.push_str(&item_help_for(&query, command.default_sections())?);
+            }
         }
+        return Ok(output);
     }
+    explain(topic)
 }
 
-fn general() -> String {
+/// Help for the actual command/sections/items/flags after parsing.
+pub fn context(args: &Args) -> Result<String> {
+    if args.command == Command::Help {
+        return text(args.topic.as_deref());
+    }
+    if args.command == Command::Explain {
+        return explain(args.topic.as_deref().unwrap_or(""));
+    }
+    if args.command == Command::Summary
+        && args.items.is_empty()
+        && args.targets.is_empty()
+        && args.topic.is_none()
+        && !args.lock
+    {
+        return Ok(general());
+    }
+    let mut output = command_help(args.command);
+    output.push_str(&combination(args));
+    Ok(output)
+}
+
+/// Explain a problem code, command or sub-item.
+pub fn explain(topic: &str) -> Result<String> {
+    let topic = topic.trim();
+    if topic.is_empty() {
+        return Ok("Usage: mi explain <problem-code|command|item>\n\
+用法：mi explain <问题代码|命令|子项>\n\n\
+Examples / 示例:\n  mi explain pci.no_driver\n  mi explain cpu.usage\n  mi explain problem\n"
+            .to_string());
+    }
+    if let Some(command) = Command::from_name(topic) {
+        return Ok(command_help(command));
+    }
+    if let Some(guide) = diagnostics::guide(topic) {
+        return Ok(problem_explanation(guide.code, guide));
+    }
+    if let Ok(item) = items::resolve(topic, Sections::ALL) {
+        return Ok(item_explanation(item));
+    }
+    if topic.contains('.') {
+        return Ok(problem_explanation(
+            topic,
+            diagnostics::guide(topic).unwrap_or(&diagnostics::ProblemGuide {
+                code: "generic",
+                title_zh: "未登记的问题代码",
+                title_en: "Unregistered problem code",
+                advice_zh: "先运行 mi problem -d 查看实例；再用 mi help problem 了解命令。",
+                advice_en: "Run mi problem -d to inspect the instance, then see mi help problem.",
+                commands: &["mi problem -d", "mi problem -f <code> -d"],
+            }),
+        ));
+    }
+    Err(AppError::usage(format!(
+        "unknown explain topic '{topic}' (try a problem code, command or item)"
+    )))
+}
+
+fn problem_explanation(code: &str, guide: &diagnostics::ProblemGuide) -> String {
     let mut output = String::new();
     output.push_str(&format!(
-        "my-info {} — cross-platform system and hardware information\n\n",
-        env!("CARGO_PKG_VERSION")
+        "Problem / 问题: {code}\n  {} / {}\n\n",
+        guide.title_zh, guide.title_en
     ));
-    output.push_str("Usage:\n");
-    output.push_str("  mi [COMMAND] [MAIN...] [secondary...] [-flags...]\n\n");
-    output.push_str("Commands (full name or abbreviation):\n");
-    for (names, description) in [
-        ("summary, sum", Command::Summary.description()),
-        ("all, everything", Command::All.description()),
-        ("system, sys, os", Command::System.description()),
-        ("cpu, proc", Command::Cpu.description()),
-        ("memory, mem, ram", Command::Memory.description()),
-        ("gpu, graphics", Command::Gpu.description()),
-        ("disk, storage, drive", Command::Disk.description()),
-        ("network, net, nic", Command::Network.description()),
-        ("display, screen, monitor", Command::Display.description()),
-        ("sensor, temp, thermal", Command::Sensor.description()),
-        ("battery, bat", Command::Battery.description()),
-        ("device, dev, hw", Command::Device.description()),
-        ("driver, drv", Command::Driver.description()),
-        ("problem, prob, issue", Command::Problem.description()),
-        ("health, hlt", Command::Health.description()),
-        ("serve, srv", Command::Serve.description()),
-        ("ui, win", Command::Ui.description()),
-        ("watch, mon", Command::Watch.description()),
-        ("export, exp", Command::Export.description()),
-        ("caps, features", Command::Caps.description()),
-        ("config, cfg", Command::Config.description()),
-        ("version, ver", Command::Version.description()),
-        ("help, h, ?", Command::Help.description()),
-        ("selftest, test", Command::SelfTest.description()),
-        ("license, lic", Command::License.description()),
-    ] {
-        output.push_str(&format!("  {names:<26} {description}\n"));
+    output.push_str(&format!(
+        "Why / 原因:\n  {} / {}\n\n",
+        guide.advice_zh, guide.advice_en
+    ));
+    output.push_str("Inspect / 排查命令:\n");
+    for command in diagnostics::inspect_commands(code, None) {
+        output.push_str(&format!("  {command}\n"));
     }
-
-    output.push_str("\nMAIN parameters — information domains (uppercase, combine freely):\n");
-    for (letter, name, description) in [
-        ('A', "all", "every section"),
-        ('S', "system", "OS, firmware, board"),
-        ('C', "cpu", "processor"),
-        ('M', "memory", "RAM and swap"),
-        ('G', "gpu", "graphics"),
-        ('D', "disk", "block devices and filesystems"),
-        ('N', "network", "interfaces and addresses"),
-        ('V', "display", "monitors and connectors"),
-        ('T', "sensor", "temperatures, fans, power"),
-        ('B', "battery", "AC and batteries"),
-        ('E', "device", "PCI/USB/platform inventory"),
-        ('R', "driver", "modules and bound drivers"),
-        ('P', "problem", "unbound, unknown or faulty hardware"),
-        ('H', "health", "aggregated checks"),
-    ] {
-        output.push_str(&format!("  {letter}  {name:<9} {description}\n"));
-    }
-
     output.push_str(
-        "\nDomain names also work after a command, e.g. mi watch disk or mi export cpu.\n",
+        "\nShow the live instance / 查看当前实例:\n  mi problem -f <code> -d\n  mi problem -j\n",
     );
-    output.push_str("\nsecondary parameters — output and behaviour (lowercase, combine freely):\n");
-    for (letters, description) in [
-        (
-            "j c m h t p",
-            "format: JSON, CSV, Markdown, HTML, text, plain",
-        ),
-        ("b d a", "detail: brief, detail, all"),
-        ("n q v w", "no colour, quiet, verbose, watch"),
-        (
-            "s r",
-            "strict privacy, reveal identifiers (explicit opt-in)",
-        ),
-    ] {
-        output.push_str(&format!("  {letters:<14} {description}\n"));
-    }
 
-    output.push_str("\nOptions:\n");
-    for (option, description) in [
-        ("-h, --help", "show help (also after a command)"),
-        ("-V, --version", "show version"),
-        ("-j, --json", "JSON output"),
-        ("-c, --csv", "CSV output"),
-        ("-m, --markdown", "Markdown output"),
-        ("--html", "HTML output"),
-        (
-            "--format <name>",
-            "text, plain, json, csv, markdown or html",
-        ),
-        ("--level <name>", "brief, normal, detail or all"),
-        ("--sections <list>", "select domains by name or letter"),
-        ("--privacy <mode>", "standard or strict"),
-        ("--color <mode>", "auto, always or never"),
-        ("--device-limit <n>", "maximum inventory devices (1-5000)"),
-        (
-            "--cpu-sample-ms <n>",
-            "CPU utilisation sample window (0-2000)",
-        ),
-        ("--cache-ttl <ms>", "server report cache TTL (0-60000)"),
-        ("--rate-limit <n>", "server requests/minute/IP"),
-        ("-b, --bind <ip>", "server bind address (default 127.0.0.1)"),
-        (
-            "-p, --port <port>",
-            "server port (default 8787; 0 = any free port)",
-        ),
-        (
-            "-t, --token <token>",
-            "API token (required for non-loopback binds)",
-        ),
-        ("--allow-origin <origin>", "explicit CORS origin"),
-        (
-            "-i, --refresh <seconds>",
-            "watch/UI refresh interval (0 disables UI auto refresh)",
-        ),
-        ("-f, --filter <text>", "filter device/driver/problem rows"),
-        ("-L, --limit <n>", "maximum inventory rows"),
-        ("-o, --output <path>", "write the report to a file"),
-        ("--panel <name>", "UI panel to open (repeatable)"),
-        ("--window-size <WxH>", "dashboard window size"),
-        ("--title <text>", "window title hint"),
-        (
-            "--app / --no-app",
-            "use a browser app window when available",
-        ),
-        ("--open / --no-open", "open a browser for serve/ui"),
-        ("--init", "write a default configuration file"),
-        ("--force", "overwrite an existing configuration"),
-        ("--config <path>", "alternate configuration file"),
-        ("--no-config", "ignore the configuration file"),
-        ("--compact", "compact JSON"),
-        ("--strict", "hide IP addresses and MAC details"),
-        ("--reveal", "show serial numbers and identifiers"),
-        ("-n, --no-color", "disable ANSI colour"),
-        ("-q, --quiet", "suppress headings and notes"),
-        ("-v, --verbose", "verbose diagnostics"),
-        ("-w, --watch", "refresh in the terminal"),
-    ] {
-        output.push_str(&format!("  {option:<28} {description}\n"));
+    let request = Request::new(Sections::PROBLEM)
+        .with_level(Level::Normal)
+        .with_privacy(Privacy::standard());
+    let report = Engine::collect(&request);
+    let matching: Vec<_> = report
+        .problems
+        .iter()
+        .filter(|problem| problem.code == code || problem.code.starts_with(&format!("{code}.")))
+        .collect();
+    if !matching.is_empty() {
+        output.push_str("\nDetected now / 当前检测到:\n");
+        for problem in matching.iter().take(10) {
+            output.push_str(&format!(
+                "  [{}] {} — {}{}\n",
+                problem.severity,
+                problem.code,
+                problem.title,
+                problem
+                    .device
+                    .as_deref()
+                    .map(|device| format!(" ({device})"))
+                    .unwrap_or_default()
+            ));
+        }
     }
+    output
+}
 
-    output.push_str("\nExamples:\n");
-    output.push_str("  mi                          # short overview of everything\n");
-    output.push_str("  mi system                   # operating system and firmware\n");
-    output.push_str("  mi cpu dn                   # CPU details, no colour\n");
-    output.push_str("  mi all A -j                 # complete JSON report\n");
-    output.push_str("  mi device -f usb            # only USB-related device rows\n");
-    output.push_str("  mi problem -j               # machine-readable problem list\n");
-    output.push_str("  mi watch disk -i 2          # live disk usage in the terminal\n");
-    output.push_str("  mi serve -p 8787            # JSON API + dashboard\n");
-    output.push_str("  mi ui --panel cpu --panel device  # two dashboard windows\n");
-    output.push_str("  mi export -o report.json    # infer JSON from the extension\n\n");
-    output.push_str(
-        "Privacy: serial numbers, UUIDs, hostnames and MAC vendor tails are masked by default.\n",
-    );
-    output.push_str("The tool never makes network requests and never sends data anywhere.\n");
+fn item_explanation(item: &items::ItemSpec) -> String {
+    format!(
+        "Item / 子项: {}\n  {} / {}\n  Section / 信息域: {} ({})\n\n\
+Use / 用法:\n  mi {} --item {}\n  mi {} {} -d\n  mi help {}\n",
+        items::qualified(item),
+        item.zh,
+        item.en,
+        item.section.name(),
+        item.section.letters(),
+        item.section.name(),
+        items::qualified(item),
+        item.section.name(),
+        item.key,
+        item.section.name()
+    )
+}
+
+fn item_help_for(query: &str, sections: Sections) -> Result<String> {
+    let item = items::resolve(query, sections).map_err(|message| {
+        AppError::usage(format!("{message}; try mi help {}", sections.name()))
+    })?;
+    Ok(item_explanation(item))
+}
+
+fn combination(args: &Args) -> String {
+    let mut output = String::new();
+    output.push_str("\nResolved combination / 解析后的组合:\n");
+    output.push_str(&format!(
+        "  command / 命令: {} ({})\n",
+        args.command.name(),
+        args.command.description_zh()
+    ));
+    output.push_str(&format!(
+        "  sections / 信息域: {}{}\n",
+        args.sections.letters(),
+        if args.sections.names().is_empty() {
+            " (none)".to_string()
+        } else {
+            format!(" ({})", args.sections.names().join(", "))
+        }
+    ));
+    if !args.items.is_empty() {
+        output.push_str(&format!("  items / 子项: {}\n", args.items.join(", ")));
+        for item in &args.items {
+            if let Some(spec) = items::ITEMS
+                .iter()
+                .find(|spec| items::qualified(spec) == *item)
+            {
+                output.push_str(&format!("    {} — {} / {}\n", item, spec.zh, spec.en));
+            }
+        }
+    }
+    if !args.targets.is_empty() {
+        output.push_str("  targets / 目标:");
+        if !args.targets.pids.is_empty() {
+            output.push_str(&format!(
+                " pid={}",
+                args.targets
+                    .pids
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ));
+        }
+        if !args.targets.processes.is_empty() {
+            output.push_str(&format!(" process={}", args.targets.processes.join(",")));
+        }
+        if !args.targets.windows.is_empty() {
+            output.push_str(&format!(" window={}", args.targets.windows.join(",")));
+        }
+        if !args.targets.applications.is_empty() {
+            output.push_str(&format!(
+                " application={}",
+                args.targets.applications.join(",")
+            ));
+        }
+        output.push('\n');
+    }
+    if args.lock {
+        output.push_str(&format!(
+            "  lock / 锁定: on, refresh {}s\n",
+            args.refresh.unwrap_or(2)
+        ));
+    }
+    if let Some(language) = args.language {
+        output.push_str(&format!("  language / 语言: {}\n", language.name()));
+    }
+    output.push_str("\nComposable examples / 组合示例:\n");
+    for example in [
+        "  mi app --process firefox cpu -lock2",
+        "  mi app --window YouTube --item app.window -lock1",
+        "  mi app --pid 123 --lang both -j",
+        "  mi display fps -lock2",
+        "  mi cpu usage --item cpu.cache --lang zh",
+        "  mi problem warning -d",
+    ] {
+        output.push_str(example);
+        output.push('\n');
+    }
     output
 }
 
 fn command_help(command: Command) -> String {
     let mut output = String::new();
-    if command == Command::Help {
-        output.push_str("Usage: mi help [COMMAND]\n\nShow general help or help for one command, for example: mi help cpu.\n");
-        return output;
-    }
-    if command == Command::Version {
-        output.push_str(
-            "Usage: mi version\n\nShow the my-info version, report schema and platform.\n",
-        );
-        return output;
-    }
-    if command == Command::License {
-        output.push_str("Usage: mi license\n\nShow the MIT license.\n");
-        return output;
-    }
-    if command == Command::Caps {
-        output.push_str("Usage: mi caps\n\nShow the sections, backend and features available on this platform.\n");
-        return output;
-    }
-    if command == Command::Config {
-        output.push_str("Usage: mi config [--init] [--force] [--config PATH]\n\nShow the resolved configuration and its path. --init writes a default file (mode 0600) without any token.\n");
-        return output;
-    }
-    if command == Command::SelfTest {
-        output.push_str("Usage: mi selftest\n\nRun quick internal checks for the data model, privacy masks and collector availability.\n");
-        return output;
-    }
-    if command == Command::Serve {
-        output.push_str("Usage: mi serve [MAIN...] [options]\n\nRun the JSON API and dashboard on http://127.0.0.1:8787/ by default.\nNon-loopback binds require a token; if omitted, a random token is generated and printed once.\n\nExamples:\n  mi serve\n  mi serve -p 9000 --open\n  mi serve -b 0.0.0.0 --allow-origin https://example.com\n");
-        return output;
-    }
-    if command == Command::Ui {
-        output.push_str("Usage: mi ui [MAIN...] [options]\n\nStart the local server and open one or more dashboard windows.\nUse --panel NAME (repeatable) to pin windows to sections such as cpu, disk or device.\n\nExamples:\n  mi ui\n  mi ui --panel cpu --panel device\n  mi ui --panel problem --window-size 600x900 --no-app\n");
-        return output;
-    }
-    if command == Command::Watch {
-        output.push_str("Usage: mi watch [MAIN...] [-i SECONDS]\n\nRefresh a terminal view.\n\nExamples:\n  mi watch cpu\n  mi watch -i 1\n");
-        return output;
-    }
-    if command == Command::Export {
-        output.push_str("Usage: mi export [MAIN...] [-o PATH] [--format NAME]\n\nWrite a report to a file. The format is inferred from the extension when possible.\n");
-        return output;
+    match command {
+        Command::Help => {
+            return "Usage: mi help [COMMAND] [ITEM]\n用法：mi help [命令] [子项]\n\n\
+Show general or command-specific help. Append --help or ? to a composed command to see the resolved combination.\n\
+显示通用或命令帮助；在组合命令末尾加 --help 或 ? 可查看解析后的组合。\n\
+Examples / 示例:\n  mi help\n  mi help app\n  mi help cpu usage\n  mi app cpu -lock2 --help\n"
+                .to_string();
+        }
+        Command::Explain => {
+            return "Usage: mi explain <problem-code|command|item>\n用法：mi explain <问题代码|命令|子项>\n\n\
+Explain a problem and print read-only inspection commands.\n\
+解释问题并给出只读排查命令。\n\
+Examples / 示例:\n  mi explain pci.no_driver\n  mi explain cpu.usage\n  mi explain problem\n"
+                .to_string();
+        }
+        Command::Version => {
+            return "Usage: mi version\n用法：mi version\n\nShow version, schema and platform.\n显示版本、报告 schema 与平台。\n".to_string();
+        }
+        Command::License => {
+            return "Usage: mi license\n用法：mi license\n\nShow the MIT license.\n显示 MIT 许可证。\n".to_string();
+        }
+        Command::Caps => {
+            return "Usage: mi caps\n用法：mi caps\n\nShow sections, backend and features available here.\n显示当前平台支持的信息域、后端和功能。\n".to_string();
+        }
+        Command::Config => {
+            return "Usage: mi config [--init] [--force] [--config PATH]\n用法：mi config [--init] [--force] [--config PATH]\n\nShow resolved configuration and path. --init writes mode-0600 defaults without a token.\n显示最终配置与路径；--init 写入 0600 默认配置，不包含 token。\n".to_string();
+        }
+        Command::SelfTest => {
+            return "Usage: mi selftest\n用法：mi selftest\n\nRun internal model, privacy and collector checks.\n运行数据模型、隐私和采集器自检。\n".to_string();
+        }
+        Command::Serve => {
+            return "Usage: mi serve [options]\n用法：mi serve [选项]\n\nRun the JSON API and dashboard (default 127.0.0.1:8787).\n启动 JSON API 与网页仪表盘（默认 127.0.0.1:8787）。\nNon-loopback binds require a token. 非回环地址必须提供 token。\n\nExamples / 示例:\n  mi serve\n  mi serve -p 9000 --open\n  mi serve -b 0.0.0.0 --allow-origin https://example.com\n"
+                .to_string();
+        }
+        Command::Ui => {
+            return "Usage: mi ui [--panel NAME ...] [options]\n用法：mi ui [--panel 面板 ...] [选项]\n\nOpen one or more dashboard windows. Panels: overview, system, cpu, memory, gpu, disk, network, display, sensor, battery, device, driver, app, problem, health.\n打开一个或多个仪表盘窗口。\n\nExamples / 示例:\n  mi ui --panel cpu --panel device\n  mi ui --panel app --window-size 600x900\n"
+                .to_string();
+        }
+        Command::Watch => {
+            return "Usage: mi watch [MAIN...] [items...] [-i SECONDS]\n用法：mi watch [信息域...] [子项...] [-i 秒]\n\nRefresh a terminal view. Use --lock or -lockN to pin a focused live view.\n周期刷新终端视图；--lock 或 -lockN 可锁定焦点视图。\n\nExamples / 示例:\n  mi watch cpu -i 1\n  mi app --process firefox cpu -lock2\n"
+                .to_string();
+        }
+        Command::Export => {
+            return "Usage: mi export [MAIN...] [items...] [-o PATH] [--format NAME]\n用法：mi export [信息域...] [子项...] [-o 路径] [--format 格式]\n\nWrite a report; format inferred from extension.\n导出报告；格式可由扩展名推断。\n".to_string();
+        }
+        _ => {}
     }
 
     output.push_str(&format!(
-        "Usage: mi {name} [MAIN...] [secondary...] [-flags...]\n\n{description}\n",
+        "Usage: mi {name} [MAIN...] [items...] [secondary...] [-flags...]\n用法：mi {name} [信息域...] [子项...] [短参数...] [-选项...]\n\n{zh}\n{en}\n",
         name = command.name(),
-        description = command.description()
+        zh = command.description_zh(),
+        en = command.description()
     ));
-    if command == Command::Summary {
-        output.push_str("\nDefault when no command is given: a brief overview. Use mi all for the full normal-detail report.\n");
-    }
     if command.is_data() {
         output.push_str(&format!(
-            "\nDefault sections: {}\n",
-            command.default_sections().letters()
+            "\nDefault sections / 默认信息域: {} ({})\n",
+            command.default_sections().letters(),
+            command.default_sections().names().join(", ")
         ));
     }
-    output.push_str("\nExamples:\n");
+    if command.default_sections().len() == 1 {
+        output.push_str(
+            "\nSub-items / 子项 (use --item or a bare unique name; 子项可用 --item 或裸名称):\n",
+        );
+        output.push_str(&items::section_help(command.default_sections()));
+    }
+    output.push_str("\nExamples / 示例:\n");
     match command {
-        Command::Cpu => output.push_str("  mi cpu\n  mi cpu d\n  mi cpu j\n  mi cpu -f amd\n"),
-        Command::Device => output.push_str(
-            "  mi device\n  mi device a\n  mi device -f usb\n  mi device --filter network\n",
+        Command::Cpu => output.push_str(
+            "  mi cpu\n  mi cpu d\n  mi cpu usage\n  mi cpu usage --lang both -j\n  mi cpu --item cpu.freq\n",
         ),
-        Command::Problem => {
-            output.push_str("  mi problem\n  mi problem j\n  mi problem -f thermal\n")
-        }
-        Command::All => output.push_str("  mi all\n  mi all A -j\n  mi all SCM\n"),
-        Command::Summary => output.push_str("  mi\n  mi -j\n"),
+        Command::App => output.push_str(
+            "  mi app\n  mi app --pid 1234\n  mi app --process firefox cpu -lock2\n  mi app --window YouTube --item app.window -lock1\n  mi app --application code --lang both\n",
+        ),
+        Command::Device => output.push_str(
+            "  mi device\n  mi device pci\n  mi device --item device.usb -d\n  mi device -f network\n",
+        ),
+        Command::Problem => output.push_str(
+            "  mi problem\n  mi problem warning\n  mi problem -d\n  mi explain pci.no_driver\n",
+        ),
+        Command::All => output.push_str("  mi all\n  mi all A -j\n  mi all cpu.usage\n  mi all problem warning\n"),
+        Command::Summary => output.push_str("  mi\n  mi -j\n  mi cpu usage\n"),
         _ => output.push_str(&format!(
-            "  mi {}\n  mi {} -j\n",
+            "  mi {}\n  mi {} -j\n  mi {} --help\n",
+            command.name(),
             command.name(),
             command.name()
         )),
     }
-    output.push_str("\nUse mi help for the complete command and parameter reference.\n");
+    output.push_str(
+        "\nAppend --help or ? to a composed command for resolved help.\n在组合命令末尾加 --help 或 ? 查看组合帮助。\n",
+    );
     output
+}
+
+fn general() -> String {
+    let mut output = String::new();
+    output.push_str(&format!(
+        "my-info {} — 跨平台系统与硬件信息 / cross-platform system and hardware information\n\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+    output.push_str("Usage / 用法:\n");
+    output.push_str("  mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]\n");
+    output.push_str("  mi COMMAND ... --help | ?        resolved combination help / 组合帮助\n");
+    output.push_str("  mi explain <problem-code|item>  diagnostics / 诊断\n\n");
+
+    output.push_str("Commands / 命令:\n");
+    for (names, command) in [
+        ("summary, sum", Command::Summary),
+        ("all, everything", Command::All),
+        ("system, sys, os", Command::System),
+        ("cpu, proc", Command::Cpu),
+        ("memory, mem, ram", Command::Memory),
+        ("gpu, graphics", Command::Gpu),
+        ("disk, storage, drive", Command::Disk),
+        ("network, net, nic", Command::Network),
+        ("display, screen, monitor", Command::Display),
+        ("sensor, temp, thermal", Command::Sensor),
+        ("battery, bat", Command::Battery),
+        ("device, dev, hw", Command::Device),
+        ("driver, drv", Command::Driver),
+        ("app, process, ps", Command::App),
+        ("problem, prob, issue", Command::Problem),
+        ("health, hlt", Command::Health),
+        ("explain, why, inspect", Command::Explain),
+        ("serve, srv", Command::Serve),
+        ("ui, win", Command::Ui),
+        ("watch, mon", Command::Watch),
+        ("export, exp", Command::Export),
+        ("caps, features", Command::Caps),
+        ("config, cfg", Command::Config),
+        ("version, ver", Command::Version),
+        ("help, h, ?", Command::Help),
+        ("selftest, test", Command::SelfTest),
+        ("license, lic", Command::License),
+    ] {
+        output.push_str(&format!(
+            "  {names:<27} {} / {}\n",
+            command.description_zh(),
+            command.description()
+        ));
+    }
+
+    output.push_str(
+        "\nMAIN parameters — information domains / 信息域 (uppercase, combine / 大写可组合):\n",
+    );
+    for (letter, name, zh, en) in [
+        ('A', "all", "全部", "every section"),
+        ('S', "system", "系统", "OS, firmware, board"),
+        ('C', "cpu", "处理器", "processor"),
+        ('M', "memory", "内存", "RAM and swap"),
+        ('G', "gpu", "显卡", "graphics"),
+        ('D', "disk", "磁盘", "block devices and filesystems"),
+        ('N', "network", "网络", "interfaces and addresses"),
+        ('V', "display", "显示", "monitors and connectors"),
+        ('T', "sensor", "传感器", "temperatures, fans, power"),
+        ('B', "battery", "电池", "AC and batteries"),
+        ('E', "device", "设备", "PCI/USB/platform inventory"),
+        ('R', "driver", "驱动", "modules and bound drivers"),
+        ('W', "app", "应用", "applications, processes, windows"),
+        (
+            'P',
+            "problem",
+            "问题",
+            "unbound, unknown or faulty hardware",
+        ),
+        ('H', "health", "健康", "aggregated checks"),
+    ] {
+        output.push_str(&format!("  {letter}  {name:<9} {zh} / {en}\n"));
+    }
+
+    output.push_str("\nSub-items / 子项:\n");
+    output.push_str("  mi cpu usage        focus CPU usage / 只看 CPU 使用率\n");
+    output.push_str("  mi app cpu          focus process CPU / 只看进程 CPU\n");
+    output.push_str("  mi display fps      refresh rate / 刷新率\n");
+    output.push_str("  mi device pci       only PCI devices / 只看 PCI 设备\n");
+    output.push_str("  mi problem warning  warnings only / 只看警告\n");
+    output.push_str("  mi help cpu         list CPU sub-items / 列出 CPU 子项\n");
+    output.push_str("  Qualified form: cpu.usage, app.window, sensor.temp / 限定形式\n");
+
+    output.push_str("\nTargets and live lock / 目标与实时锁定:\n");
+    output.push_str("  --pid <pid>             select process / 选择进程\n");
+    output.push_str("  --process <name>        process name/command / 进程名\n");
+    output.push_str("  --window <text>         window title/class / 窗口标题或类\n");
+    output.push_str("  --application <name>    application name / 应用名\n");
+    output.push_str(
+        "  --lock, -lock2, -k2     pin and refresh every N seconds / 锁定并每 N 秒刷新\n",
+    );
+
+    output.push_str("\nsecondary parameters — output and behaviour / 输出与行为 (lowercase, combine / 小写可组合):\n");
+    for (letters, zh, en) in [
+        (
+            "j c m h t p",
+            "格式：JSON、CSV、Markdown、HTML、文本、纯文本",
+            "format: JSON, CSV, Markdown, HTML, text, plain",
+        ),
+        (
+            "b d a",
+            "详细度：简略、详细、全部",
+            "detail: brief, detail, all",
+        ),
+        (
+            "n q v w",
+            "无色、安静、诊断、刷新",
+            "no colour, quiet, verbose, watch",
+        ),
+        (
+            "s r",
+            "严格隐私、显示原始标识",
+            "strict privacy, reveal identifiers",
+        ),
+    ] {
+        output.push_str(&format!("  {letters:<14} {zh}\n                 {en}\n"));
+    }
+
+    output.push_str("\nOptions / 选项:\n");
+    for (option, zh, en) in option_rows() {
+        output.push_str(&format!("  {option:<29} {zh}\n"));
+        if en != zh {
+            output.push_str(&format!("  {:<29} {en}\n", ""));
+        }
+    }
+
+    output.push_str("\nExamples / 示例:\n");
+    output.push_str("  mi                              # 概览 / overview\n");
+    output.push_str("  mi cpu usage --lang both        # 双语使用率 / bilingual usage\n");
+    output.push_str("  mi app --process firefox cpu -lock2  # 每 2 秒刷新进程 CPU\n");
+    output.push_str("  mi app --window YouTube --item app.window -lock1\n");
+    output.push_str("  mi display fps -lock2           # 锁定刷新率\n");
+    output.push_str("  mi problem -d                   # 问题详情 + 排查方法\n");
+    output.push_str("  mi explain pci.no_driver        # 具体问题排查命令\n");
+    output.push_str("  mi cpu usage --help             # 组合帮助\n");
+    output.push_str("  mi export -o report.json        # 导出 JSON\n\n");
+    output.push_str("Privacy / 隐私: serials, UUIDs, hostnames and MAC tails are masked by default.\n默认遮蔽序列号、UUID、主机名和 MAC 尾部。\n");
+    output.push_str("Install, uninstall and update: see README / 安装、卸载与更新见 README。\n");
+    output
+}
+
+fn option_rows() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        (
+            "-h, --help",
+            "显示帮助；组合命令末尾可用",
+            "show help; works at the end of a composition",
+        ),
+        ("-V, --version", "显示版本", "show version"),
+        ("-j, --json", "JSON 输出", "JSON output"),
+        ("-c, --csv", "CSV 输出", "CSV output"),
+        ("-m, --markdown", "Markdown 输出", "Markdown output"),
+        ("--html", "HTML 输出", "HTML output"),
+        (
+            "--format <name>",
+            "text/plain/json/csv/markdown/html",
+            "text, plain, json, csv, markdown, html",
+        ),
+        (
+            "--level <name>",
+            "brief/normal/detail/all",
+            "brief, normal, detail, all",
+        ),
+        (
+            "--sections <list>",
+            "按名称或字母选择信息域",
+            "select sections by name or letter",
+        ),
+        (
+            "--item, -I <name>",
+            "选择子项，可重复；如 cpu.usage",
+            "select sub-items, repeatable; e.g. cpu.usage",
+        ),
+        (
+            "--pid <pid>",
+            "按 PID 选择进程，可逗号分隔",
+            "select process by PID, comma-separated",
+        ),
+        (
+            "--process <name>",
+            "按进程名/命令选择",
+            "select by process name/command",
+        ),
+        (
+            "--window <text>",
+            "按窗口标题/类选择",
+            "select by window title/class",
+        ),
+        (
+            "--application <name>",
+            "按应用名选择",
+            "select by application name",
+        ),
+        (
+            "--lock[=N], -lockN",
+            "锁定焦点并每 N 秒刷新，隐含 watch",
+            "pin focus and refresh every N seconds; implies watch",
+        ),
+        (
+            "--lang <auto|en|zh|both>",
+            "输出语言；帮助始终双语",
+            "output language; help stays bilingual",
+        ),
+        (
+            "--privacy <mode>",
+            "standard 或 strict",
+            "standard or strict",
+        ),
+        ("--color <mode>", "auto/always/never", "auto, always, never"),
+        (
+            "--device-limit <n>",
+            "设备清单上限 1-5000",
+            "inventory device cap 1-5000",
+        ),
+        (
+            "--cpu-sample-ms <n>",
+            "CPU/进程采样窗口 0-2000",
+            "CPU/process sample window 0-2000",
+        ),
+        (
+            "--cache-ttl <ms>",
+            "服务端缓存 0-60000",
+            "server cache TTL 0-60000",
+        ),
+        (
+            "--rate-limit <n>",
+            "每 IP 每分钟请求数",
+            "requests/minute/IP",
+        ),
+        (
+            "-b, --bind <ip>",
+            "监听地址，默认 127.0.0.1",
+            "bind address, default 127.0.0.1",
+        ),
+        (
+            "-p, --port <port>",
+            "端口；0 为随机空闲端口",
+            "port; 0 picks a free port",
+        ),
+        (
+            "-t, --token <token>",
+            "API token；非回环必需",
+            "API token; required for non-loopback",
+        ),
+        (
+            "--allow-origin <origin>",
+            "明确 CORS 来源，不能为 *",
+            "explicit CORS origin, never *",
+        ),
+        (
+            "-i, --refresh <seconds>",
+            "刷新间隔；0 关闭 UI 自动刷新",
+            "refresh interval; 0 disables UI auto refresh",
+        ),
+        (
+            "-f, --filter <text>",
+            "过滤设备/驱动/问题/进程/窗口行",
+            "filter device/driver/problem/process/window rows",
+        ),
+        (
+            "-L, --limit <n>",
+            "设备/进程清单上限",
+            "inventory/process cap",
+        ),
+        (
+            "-o, --output <path>",
+            "写入文件，按扩展名推断格式",
+            "write file; infer format from extension",
+        ),
+        ("--panel <name>", "UI 面板，可重复", "UI panel, repeatable"),
+        ("--window-size <WxH>", "窗口尺寸", "window size"),
+        ("--title <text>", "窗口标题提示", "window title hint"),
+        (
+            "--app / --no-app",
+            "Chromium 应用窗口",
+            "Chromium app window",
+        ),
+        (
+            "--open / --no-open",
+            "serve/ui 打开浏览器",
+            "open browser for serve/ui",
+        ),
+        (
+            "--init / --force",
+            "写入/覆盖默认配置",
+            "write/overwrite default config",
+        ),
+        ("--config <path>", "指定配置文件", "alternate config file"),
+        ("--no-config", "忽略配置文件", "ignore config file"),
+        ("--compact", "紧凑 JSON", "compact JSON"),
+        (
+            "--strict / --reveal",
+            "严格隐私 / 显示原始标识",
+            "strict privacy / reveal identifiers",
+        ),
+        ("-n, --no-color", "关闭 ANSI 颜色", "disable ANSI colour"),
+        (
+            "-q, --quiet",
+            "隐藏标题和注释",
+            "suppress headings and notes",
+        ),
+        ("-v, --verbose", "采集耗时等诊断", "verbose diagnostics"),
+        ("-w, --watch", "终端周期刷新", "terminal refresh mode"),
+    ]
 }

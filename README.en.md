@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 
-Docs: [commands](docs/commands.md) · [API](docs/api.md) · [architecture](docs/architecture.md) · [platforms](docs/platforms.md) · [privacy](docs/privacy.md)
+Docs: [commands](docs/commands.md) · [API](docs/api.md) · [architecture](docs/architecture.md) · [platforms](docs/platforms.md) · [privacy](docs/privacy.md) · [updating](docs/update.md)
 
 my-info (the `mi` command) is a cross-platform system and hardware inventory tool. One
 command plus a small set of parameters returns the operating system, CPU, memory, GPUs,
@@ -27,10 +27,13 @@ mi ABCDEFG... abcdefg... -abcdefg...
 - **Real inventory**: operating system and firmware through PCI/USB interfaces with no driver bound; reports missing drivers, unknown IDs, disabled devices, reduced PCIe links, hot sensors, full filesystems and degraded batteries.
 - **Five output formats**: coloured text, plain text, JSON, CSV, Markdown and self-contained HTML.
 - **Local API**: read-only JSON endpoints, Prometheus metrics, polling-friendly caching; loopback by default.
+- **Apps, processes and windows**: `mi app` inspects them; `--pid`, `--process`, `--window` and `--application` select exact targets; `--lock2` pins the focus and refreshes every 2 seconds.
+- **Sub-items**: `mi cpu usage`, `mi display fps`, `mi device pci` and `mi problem warning` compose freely; Chinese and English aliases work.
 - **Multiple windows**: `mi ui --panel cpu --panel device` opens pinned dashboard windows; each refreshes only its own data.
 - **Privacy first**: serial numbers, UUIDs, hostnames and MAC tails are masked by default; `--strict` also hides IP addresses; `--reveal` is an explicit opt-in.
 - **Low overhead**: Linux reads `/proc` and `/sys` directly; a single static binary; no async runtime, no background daemon, no network I/O.
 - **Portable**: Rust standard library + serde; Linux, Windows, Android and OpenHarmony targets verified in CI.
+- **Bilingual and diagnostic**: output labels, help, sub-item descriptions and the dashboard can show Chinese/English (`--lang` or `?lang=`); `mi explain <code>` prints the cause and read-only inspection commands.
 
 ## Platform support
 
@@ -38,7 +41,7 @@ mi ABCDEFG... abcdefg... -abcdefg...
 | --- | --- | --- | --- |
 | Linux | Complete | `/proc`, `/sys`, `df`, `ip` | All mainstream distributions; no root required |
 | Windows | Implemented | Fixed PowerShell/CIM script | Windows PowerShell 5.1+ with CIM/WMI |
-| Android | Buildable | `/proc`, `/sys`, `getprop`, `wm` | SELinux and the app sandbox restrict some paths |
+| Android | Buildable | `/proc`, `/sys`, `getprop`, `wm` | SELinux and the app sandbox restrict some paths; window enumeration is usually unavailable |
 | OpenHarmony | Buildable | `/proc`, `/sys`, `param` | Some devices restrict `/sys`; run from a shell or native app |
 | macOS / BSD | Minimal fallback | Standard library | Platform metadata only; add a collector to extend |
 
@@ -67,14 +70,71 @@ Or use the installer (no root):
 ```bash
 ./install.sh                 # install to ~/.local/bin
 ./install.sh --prefix /opt   # custom prefix
-./install.sh --uninstall
 ```
+
+Verify and uninstall:
+
+```bash
+command -v mi || export PATH="$HOME/.local/bin:$PATH"
+mi version
+./install.sh --uninstall                         # keeps config and reports
+./install.sh --prefix /opt --uninstall
+cargo uninstall my-info                          # if installed with cargo install
+```
+
+Windows (PowerShell):
+
+```powershell
+.\install.ps1                         # install to %USERPROFILE%\.cargo\bin
+.\install.ps1 -Prefix C:\tools       # custom prefix
+.\install.ps1 -Prefix C:\tools -Uninstall
+```
+
+To remove everything, delete `~/.config/my-info/` (`%APPDATA%\my-info\` on Windows)
+manually. The installers never remove configuration, reports or service files.
 
 Gitee mirror (same commit as GitHub):
 
 ```bash
 git clone https://gitee.com/seedcm/my-info.git
 ```
+
+### Update (online or local)
+
+The update script only checks, fast-forwards and rebuilds/installs. It refuses to overwrite
+uncommitted changes and never deletes configuration or reports.
+
+```bash
+./scripts/update.sh --check               # check GitHub
+./scripts/update.sh                       # update GitHub + install
+./scripts/update.sh --remote gitee        # update from Gitee
+./scripts/update.sh --local /path/to/my-info  # local/offline source tree
+./scripts/update.sh --no-install          # build only
+```
+
+Manual equivalent:
+
+```bash
+git pull --ff-only
+cargo build --release --locked --package my-info
+./install.sh --prefix "$HOME/.local"
+systemctl --user restart my-info   # if the user service is running
+```
+
+For an offline update, download a source archive or `git bundle`, extract it, run
+`cargo build --release --locked` and `./install.sh`, or pass the directory to
+`./scripts/update.sh --local`. Configuration lives in `~/.config/my-info/config.json`
+and is not rewritten by updates.
+
+Windows manual update:
+
+```powershell
+git pull --ff-only
+cargo build --release --locked --package my-info
+.\install.ps1
+```
+
+With Git Bash, `./scripts/update.sh` works as well.
 
 ### First run
 
@@ -83,17 +143,22 @@ mi                 # short overview
 mi all             # full report in the terminal
 mi cpu j           # CPU as JSON
 mi problem         # only problems
+mi app             # process/window overview
+mi app --process firefox cpu -lock2   # pin process CPU, refresh every 2s
+mi display fps -lock2                 # pin refresh rate
+mi problem -d && mi explain pci.no_driver
 mi export -o report.json
 ```
 
 ## Command grammar
 
 ```text
-mi [COMMAND] [MAIN...] [secondary...] [-flags...]
+mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 ```
 
 - `COMMAND`: a name or abbreviation, such as `system` / `sys` or `device` / `dev`. The default is `summary`.
 - `MAIN`: one or more groups of uppercase letters selecting information domains, such as `SCM` or `A`. MAIN overrides the command's default sections.
+- `items`: sub-item names after a command, such as `mi cpu usage`, `mi display fps` or `mi app window`; `--item cpu.usage` is the qualified form.
 - `secondary`: one or more groups of lowercase letters controlling format, detail and behaviour, such as `jd` or `bn`.
 - A domain name also works after a command, for example `mi watch disk` or `mi export cpu`; the formal form is still `mi watch D`.
 - `-flags`: conventional short and long options, such as `-j`, `-o report.json` or `--filter usb`.
@@ -117,6 +182,8 @@ mi [COMMAND] [MAIN...] [secondary...] [-flags...]
 | `driver` | `drv` | Kernel modules and bound drivers |
 | `problem` | `prob`, `prb`, `issue` | Missing drivers, unknown/faulty/hot hardware |
 | `health` | `hlt`, `check` | Aggregated health |
+| `app` | `process`, `ps`, `task` | Applications, processes and windows |
+| `explain` | `why`, `inspect`, `diagnose` | Explain a problem code or sub-item |
 | `serve` | `srv` | JSON API and dashboard server |
 | `ui` | `win`, `window` | Open one or more dashboard windows |
 | `watch` | `mon` | Refresh in the terminal |
@@ -144,6 +211,7 @@ mi [COMMAND] [MAIN...] [secondary...] [-flags...]
 | `B` | battery | AC and batteries |
 | `E` | device | PCI/USB/platform/ACPI |
 | `R` | driver | Drivers and modules |
+| `W` | app | Applications, processes, windows |
 | `P` | problem | Problem list |
 | `H` | health | Aggregated health |
 
@@ -163,9 +231,34 @@ mi [COMMAND] [MAIN...] [secondary...] [-flags...]
 | `n` | No colour |
 | `q` | Quiet (hide headings and notes) |
 | `v` | Verbose diagnostics |
-| `w` | Watch/live mode |
+| `w` | Watch/live mode (combine with `--lock`) |
 | `s` | Strict privacy |
 | `r` | Reveal identifiers (explicit opt-in) |
+
+### Sub-items, targets and lock
+
+Sub-items narrow a section to a few columns/rows; target options select a process or window;
+`--lock` pins the focus and refreshes periodically.
+
+```bash
+mi cpu usage                 # usage and load only
+mi cpu usage freq            # multiple sub-items compose
+mi cpu --item cpu.cache      # qualified form avoids ambiguity
+mi display fps               # refresh rate as FPS-like information
+mi device pci                # PCI devices only
+mi problem warning           # warnings only
+mi app                       # current-user processes and windows
+mi app --process firefox cpu -lock2
+mi app --window YouTube --item app.window -lock1
+mi app --pid 1234 --lang both -j
+mi sensor temp fan           # temperature and fans
+```
+
+- A bare item works when unique in the selected section; use `section.item` (e.g. `cpu.usage`) when ambiguous.
+- Target options are unioned: `--pid 123 --process firefox` shows PID 123 and matching Firefox processes.
+- `--lock` implies `--watch`; `-lock2` / `-k2` equal `--lock=2`. A non-interactive terminal is rejected.
+- Items filter both text tables and JSON row data; JSON keeps its stable fields and lists the focus in `items`.
+- `--lang auto|en|zh|both` controls output labels; help is always bilingual.
 
 ### Options
 
@@ -179,6 +272,13 @@ mi [COMMAND] [MAIN...] [secondary...] [-flags...]
 | `--html` | HTML |
 | `--format <name>` | text, plain, json, csv, markdown, html |
 | `--level <name>` | brief, normal, detail, all |
+| `--item, -I <name>` | Select sub-items, repeatable; e.g. `cpu.usage` |
+| `--pid <pid>` | Select process by PID, comma-separated |
+| `--process <name>` | Select by process name/command |
+| `--window <text>` | Select by window title/class |
+| `--application <name>` | Select by application name |
+| `--lock[=N]`, `-lockN` | Pin focus and refresh every N seconds; implies watch |
+| `--lang <mode>` | `auto`, `en`, `zh`, `both` |
 | `--sections <list>` | Select sections by name or letter |
 | `--privacy <mode>` | `standard` or `strict` |
 | `--color <mode>` | `auto`, `always` or `never` |
@@ -191,8 +291,8 @@ mi [COMMAND] [MAIN...] [secondary...] [-flags...]
 | `-t, --token <token>` | API token; required or generated for non-loopback binds |
 | `--allow-origin <origin>` | Explicit CORS origin (never `*`) |
 | `-i, --refresh <seconds>` | Watch/UI refresh interval; `0` disables UI auto refresh |
-| `-f, --filter <text>` | Filter device, driver and problem rows |
-| `-L, --limit <n>` | Limit inventory rows |
+| `-f, --filter <text>` | Filter device, driver, problem, process and window rows |
+| `-L, --limit <n>` | Limit inventory/process rows |
 | `-o, --output <path>` | Write a file; infer format from the extension |
 | `--panel <name>` | Dashboard panel, repeatable |
 | `--window-size <WxH>` | Dashboard window size |
@@ -230,6 +330,23 @@ mi ui --panel cpu --panel device
 mi export -o report.json    # JSON inferred from extension
 mi --sections cpu,memory -j # select domains with a long option
 ```
+
+## Problem diagnostics
+
+`mi problem` lists findings; `-d` adds an Inspect table; `mi explain <code>` prints the cause,
+read-only inspection commands and the current instances:
+
+```bash
+mi problem
+mi problem -d
+mi problem -f pci.no_driver -d
+mi explain pci.no_driver
+mi explain kernel.tainted
+```
+
+Examples: `pci.no_driver`, `pci.unrecognised`, `pci.aer_errors`, `thermal.high`,
+`disk.health`, `battery.degraded`, `network.errors`. Commands are read-only; commands that
+need root keep an explicit `sudo` hint and are never executed by `mi`.
 
 ## Report formats
 
@@ -321,13 +438,18 @@ Default policy (`standard`):
 | IP address | shown | hidden | shown |
 | Home-directory path | user name hidden | hidden | shown |
 | Windows PnP instance path | truncated | truncated | shown |
+| Process owner | masked | masked | shown |
+| Process command | executable only | masked | full arguments |
+| Window title | shown (user/host/path masked) | masked | shown |
 
-- No user names, e-mail addresses, Wi-Fi SSIDs, domains or browser data are collected.
+- Process owner names and command arguments are masked by default; standard mode shows window titles (needed to select targets) and `--strict` masks them.
+- E-mail addresses, Wi-Fi SSIDs, domains, browser data, clipboard, keystrokes and process environment blocks are not collected.
 - The program makes no outbound network requests and sends no telemetry.
 - Only fixed, read-only local helpers are used: `df` and `ip` on
   Linux/Android/OpenHarmony (`ip` supplies IPv4 address ownership and falls back to
-  `/proc` when unavailable), `getprop`/`wm` on Android, `param` on OpenHarmony, and one
-  encoded PowerShell script on Windows. No shell, no interpolation of user input.
+  `/proc` when unavailable), optional `hyprctl`/`wmctrl` on Linux for windows,
+  `getprop`/`wm` on Android, `param` on OpenHarmony, and one encoded PowerShell script
+  on Windows. No shell, no interpolation of user input.
 - `--reveal` prints a warning to stderr; the report's `privacy` field becomes `revealed`.
 - Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
@@ -357,16 +479,21 @@ the only native dependency is `getrandom`.
 crates/
   mi-core/                 data model, engine, renderers
     src/model.rs           stable Report structure
-    src/engine.rs          request orchestration and sorting
+    src/engine.rs          request orchestration, row filters and sorting
+    src/items.rs           bilingual sub-item registry and focus selectors
+    src/lang.rs            auto/en/zh/both label translation
+    src/diagnostics.rs     problem-code inspection guides
     src/collectors/        Collector trait and platform registry
-      linux/               /proc, /sys, EDID, df, ip, getprop/param
+      linux/               /proc, /sys, EDID, df, ip, hyprctl/wmctrl, getprop/param
       windows/             fixed PowerShell/CIM query and mapping
       fallback.rs          minimal report for other platforms
     src/render/            text / JSON / CSV / Markdown / HTML
-  mi-cli/                  mi binary, args, config, HTTP server, browser launcher
+  mi-cli/                  mi binary, args, config, help, HTTP server, browser launcher
+    src/args.rs            grammar, items, targets and lock
+    src/help.rs            bilingual/combination help and explain
     web/                   build-free dashboard assets
 docs/                      command, API, architecture, platform and privacy docs
-scripts/                   smoke test and privacy scan
+scripts/                   smoke test, privacy scan, update helper
 packaging/systemd/         example user service
 ```
 
@@ -390,6 +517,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 bash scripts/privacy-scan.sh
 bash scripts/smoke.sh
+bash -n install.sh scripts/*.sh
+node --check crates/mi-cli/web/app.js
 ```
 
 CI runs formatting, Clippy and tests on Ubuntu, tests on Windows, and cross-checks the
@@ -406,7 +535,13 @@ Windows/Android/OpenHarmony targets. Test fixtures contain no real host or user 
   call privileged interfaces by default.
 - NVIDIA VRAM, temperature and utilisation are often unavailable through `/sys` and are left
   empty; no external command is invoked to guess them.
-- Wi-Fi SSIDs, login names, domains and browser history are intentionally not collected.
+- App inspection reads process owner names and window titles, but masks owners/command
+  arguments by default; standard mode shows window titles while `--strict` redacts them.
+- Window enumeration needs Hyprland's `hyprctl` or X11 `wmctrl`; without either only processes
+  are shown.
+- Sub-item filters are field-level for text/CSV/Markdown/HTML. JSON keeps its stable field set,
+  filters row-level lists and records the focus in `items`.
+- Wi-Fi SSIDs, domains, browser history, clipboard and keystrokes are intentionally not collected.
 - The dashboard is a browser window (Chromium-based browsers can show it as an app window),
   not a native GUI toolkit. Put remote access behind a TLS reverse proxy.
 

@@ -14,9 +14,83 @@
     battery: { title: "Battery", subtitle: "AC state and battery health", sections: ["battery"] },
     device: { title: "Devices", subtitle: "PCI, USB, platform and unknown hardware", sections: ["device"] },
     driver: { title: "Drivers", subtitle: "Kernel modules and bound drivers", sections: ["driver"] },
+    app: { title: "Applications", subtitle: "Processes, windows and live application activity", sections: ["app"] },
     problem: { title: "Problems", subtitle: "Unbound, unknown, faulty or hot hardware", sections: ["problem", "health"] },
     health: { title: "Health", subtitle: "Aggregated checks", sections: ["health"] }
   };
+
+  var UI_ZH = {
+    "Overview": "总览", "System": "系统", "CPU": "处理器", "Memory": "内存",
+    "GPUs": "显卡", "GPU": "显卡", "Disks": "磁盘", "Disk": "磁盘",
+    "Network": "网络", "Displays": "显示", "Sensors": "传感器", "Battery": "电池",
+    "Devices": "设备", "Drivers": "驱动", "Apps": "应用", "Applications": "应用与进程",
+    "Problems": "问题", "Health": "健康", "Processes": "进程", "Windows": "窗口",
+    "A live snapshot of this machine": "本机实时概览",
+    "Operating system, firmware and board": "操作系统、固件与主板",
+    "Processor model, topology and utilisation": "处理器型号、拓扑与使用率",
+    "RAM, swap and installed modules": "内存、交换空间与内存条",
+    "Graphics adapters and drivers": "显卡与驱动",
+    "Block devices, mounts and free space": "块设备、挂载点与可用空间",
+    "Interfaces, addresses and traffic": "网卡、地址与流量",
+    "Connectors, monitors and modes": "接口、显示器与模式",
+    "Temperatures, fans, voltages and power": "温度、风扇、电压与功率",
+    "AC state and battery health": "交流电源与电池健康",
+    "PCI, USB, platform and unknown hardware": "PCI、USB、平台与未知硬件",
+    "Kernel modules and bound drivers": "内核模块与已绑定驱动",
+    "Processes, windows and live application activity": "进程、窗口与应用实时活动",
+    "Unbound, unknown, faulty or hot hardware": "未绑定、未知、故障或过热硬件",
+    "Aggregated checks": "汇总检查",
+    "Health": "健康", "Status": "状态", "Overall": "总体", "Findings": "发现",
+    "Critical": "严重", "Warnings": "警告", "Checks": "检查项",
+    "Host": "主机", "OS": "操作系统", "Kernel": "内核", "Uptime": "运行时间",
+    "Model": "型号", "Vendor": "厂商", "Cores": "核心", "Sockets": "插槽",
+    "Max": "最大频率", "Usage": "使用率", "Current load": "当前负载",
+    "Physical": "物理", "Logical": "逻辑", "Memory": "内存", "Used": "已用",
+    "Available": "可用", "Swap": "交换空间", "AC": "交流电", "Charge": "电量",
+    "Power": "功率", "Voltage": "电压", "Cycles": "循环次数", "Technology": "技术",
+    "Manufacturer": "制造商", "Serial": "序列号", "Size": "大小", "Type": "类型",
+    "Transport": "传输", "Mounts": "挂载点", "Mount": "挂载点", "Free": "可用",
+    "Total": "总计", "Interface": "接口", "State": "状态", "Speed": "速率",
+    "IPv4": "IPv4", "IPv6": "IPv6", "MAC": "MAC", "RX": "接收", "TX": "发送",
+    "Quality": "质量", "Signal": "信号", "Noise": "噪声", "Driver": "驱动",
+    "Version": "版本", "Resolution": "分辨率", "Refresh": "刷新率", "Temp": "温度",
+    "Util": "利用率", "VRAM": "显存", "Connector": "接口", "Chip": "芯片",
+    "Sensor": "传感器", "Value": "数值", "Kind": "类型", "Bus": "总线",
+    "Device": "设备", "IDs": "标识", "Error": "错误", "Address": "地址",
+    "Severity": "级别", "Code": "代码", "Problem": "问题", "Detail": "详情",
+    "Check": "检查项", "Summary": "摘要", "Process": "进程", "Application": "应用",
+    "Threads": "线程", "Started": "启动时间", "Command": "命令", "PID": "PID",
+    "Title": "标题", "Workspace": "工作区", "Monitor": "显示器", "Geometry": "几何位置",
+    "Focused": "焦点", "CPU": "处理器", "Architecture": "架构",
+    "Max frequency": "最大频率", "Load average": "平均负载", "Features": "特性",
+    "Microcode": "微码", "Caches": "缓存", "Logical processors": "逻辑处理器",
+    "Core": "核心", "Package": "封装", "MHz": "兆赫", "Online": "在线",
+    "Utilisation": "使用率", "Open window": "打开窗口", "Summary": "摘要",
+    "API token required": "需要 API token",
+    "This server requires an API token. Enter the token printed when it started.": "此服务器需要 API token；请输入启动时打印的 token。",
+    "Connect": "连接",
+    "privacy: standard": "隐私: 标准",
+    "privacy: strict": "隐私: 严格", "privacy: revealed": "隐私: 已显示"
+  };
+
+  function uiLabel(text) {
+    var lang = state.lang || "both";
+    if (lang === "en" || text === undefined || text === null) {
+      return text;
+    }
+    var key = String(text);
+    var suffix = "";
+    var match = key.match(/^(.*?)(\s*\([^)]*\))$/);
+    if (match && UI_ZH[match[1]]) {
+      key = match[1];
+      suffix = match[2];
+    }
+    var chinese = UI_ZH[key];
+    if (!chinese) {
+      return text;
+    }
+    return lang === "zh" ? chinese + suffix : chinese + " / " + key + suffix;
+  }
 
   var state = {
     panel: "overview",
@@ -27,6 +101,7 @@
     theme: "auto",
     lastReport: null,
     lastProblems: 0,
+    lang: "both",
     loading: false,
     sequence: 0,
     deviceRows: []
@@ -170,7 +245,7 @@
   function card(title, span) {
     var node = el("div", "card " + (span || "span-6"));
     if (title) {
-      node.appendChild(el("h2", "", title));
+      node.appendChild(el("h2", "", uiLabel(title)));
     }
     return node;
   }
@@ -186,7 +261,7 @@
       if (row[1] === undefined || row[1] === null || row[1] === "") {
         return;
       }
-      list.appendChild(el("dt", "", row[0]));
+      list.appendChild(el("dt", "", uiLabel(row[0])));
       list.appendChild(el("dd", "", row[1]));
     });
     cardNode.appendChild(list);
@@ -197,7 +272,7 @@
     var row = el("div", "metric");
     row.appendChild(el("span", "big", valueText(value)));
     if (label) {
-      row.appendChild(el("span", "unit", label));
+      row.appendChild(el("span", "unit", uiLabel(label)));
     }
     cardNode.appendChild(row);
     return cardNode;
@@ -214,7 +289,7 @@
 
   function barBlock(cardNode, label, percent, note, goodWhenHigh) {
     var head = el("div", "bar-label");
-    head.appendChild(el("span", "", label));
+    head.appendChild(el("span", "", uiLabel(label)));
     head.appendChild(el("span", "", note === undefined ? fmtPct(percent) : note));
     cardNode.appendChild(head);
     var cls = "";
@@ -232,7 +307,7 @@
     var thead = el("thead");
     var headRow = el("tr");
     columns.forEach(function (column) {
-      headRow.appendChild(el("th", "", column));
+      headRow.appendChild(el("th", "", uiLabel(column)));
     });
     thead.appendChild(headRow);
     tableNode.appendChild(thead);
@@ -261,14 +336,14 @@
   function sectionHeading(title, subtitle) {
     var wrap = el("div", "section-title");
     var left = el("div");
-    left.appendChild(el("h1", "", title));
+    left.appendChild(el("h1", "", uiLabel(title)));
     if (subtitle) {
-      left.appendChild(el("p", "", subtitle));
+      left.appendChild(el("p", "", uiLabel(subtitle)));
     }
     wrap.appendChild(left);
     if (state.mode !== "window") {
       var actions = el("div");
-      var open = el("button", "button", "Open window");
+      var open = el("button", "button", uiLabel("Open window"));
       open.type = "button";
       open.addEventListener("click", function () {
         openWindow(state.panel);
@@ -301,6 +376,13 @@
     query.set("sections", sections.join(","));
     query.set("level", level || "normal");
     query.set("compact", "1");
+    var page = new URLSearchParams(window.location.search);
+    ["pid", "process", "window", "application"].forEach(function (name) {
+      var value = page.get(name);
+      if (value) {
+        query.set(name, value);
+      }
+    });
     return "/api/v1/report?" + query.toString();
   }
 
@@ -406,6 +488,8 @@
       renderDevice(report);
     } else if (panel === "driver") {
       renderDriver(report);
+    } else if (panel === "app") {
+      renderApp(report);
     } else if (panel === "problem") {
       renderProblem(report);
     } else if (panel === "health") {
@@ -416,7 +500,7 @@
   function updateMeta(report) {
     var platform = report.platform || {};
     var generated = report.generated_at ? fmtClock(report.generated_at) : "";
-    els.footerMeta.textContent = generated + " · " + valueText(platform.family) + " " + valueText(platform.arch) + " · privacy: " + valueText(report.privacy);
+    els.footerMeta.textContent = generated + " · " + valueText(platform.family) + " " + valueText(platform.arch) + " · " + uiLabel("privacy: " + valueText(report.privacy));
   }
 
   function updateProblemBadge(report) {
@@ -1022,6 +1106,88 @@
     els.content.appendChild(cardNode);
   }
 
+  function renderApp(report) {
+    els.content.appendChild(sectionHeading("Applications", "Processes, windows and live application activity"));
+    var processes = report.processes || [];
+    var windows = report.windows || [];
+    if (!processes.length && !windows.length) {
+      els.content.appendChild(empty(card("Applications", "span-12"), "No matching process or window."));
+      return;
+    }
+    var grid = el("div", "grid");
+    var processCard = card("Processes (" + processes.length + ")", "span-12");
+    var windowCard = card("Windows (" + windows.length + ")", "span-12");
+    var filterRow = el("div", "filter-row");
+    var input = el("input");
+    input.type = "search";
+    input.placeholder = "Filter processes and windows";
+    input.setAttribute("aria-label", "Filter processes and windows");
+    var count = el("span", "muted", (processes.length + windows.length) + " row(s)");
+    filterRow.appendChild(input);
+    filterRow.appendChild(count);
+    processCard.appendChild(filterRow);
+
+    if (processes.length) {
+      processCard.appendChild(table(
+        ["PID", "Process", "Application", "CPU", "Memory", "State", "Threads", "Windows", "Command"],
+        processes.map(function (process) {
+          return [
+            process.pid,
+            process.name,
+            process.application || "—",
+            process.cpu_percent === undefined ? "—" : process.cpu_percent.toFixed(1) + "%",
+            fmtBytes(process.memory_bytes),
+            process.state || "—",
+            process.threads || "—",
+            process.window_count || 0,
+            process.command || "—"
+          ];
+        })
+      ));
+    } else {
+      empty(processCard, "No matching process.");
+    }
+    if (windows.length) {
+      windowCard.appendChild(table(
+        ["Application", "Title", "PID", "Workspace", "Monitor", "Geometry", "Focused"],
+        windows.map(function (window) {
+          var geometry = "—";
+          if (window.x !== undefined && window.y !== undefined && window.width !== undefined && window.height !== undefined) {
+            geometry = window.x + "," + window.y + " " + window.width + "x" + window.height;
+          }
+          return [
+            window.application || window.class || "—",
+            window.title || "—",
+            window.pid || "—",
+            window.workspace || "—",
+            window.monitor || "—",
+            geometry,
+            window.focused ? "yes" : "no"
+          ];
+        })
+      ));
+    } else {
+      empty(windowCard, "No matching window.");
+    }
+    grid.appendChild(processCard);
+    grid.appendChild(windowCard);
+    els.content.appendChild(grid);
+
+    input.addEventListener("input", function () {
+      var needle = input.value.trim().toLowerCase();
+      var shown = 0;
+      var all = grid.querySelectorAll("tbody tr");
+      Array.prototype.forEach.call(all, function (row) {
+        var match = !needle || row.textContent.toLowerCase().indexOf(needle) !== -1;
+        row.classList.toggle("hidden", !match);
+        if (match) {
+          shown += 1;
+        }
+      });
+      count.textContent = shown + " row(s)";
+    });
+  }
+
   function renderProblem(report) {
     els.content.appendChild(sectionHeading("Problems", "Unbound, unknown, faulty or hot hardware"));
     var problems = report.problems || [];
@@ -1053,6 +1219,11 @@
       }
       if (problem.device) {
         item.appendChild(el("div", "meta", problem.device));
+      }
+      if (problem.inspect && problem.inspect.length) {
+        item.appendChild(el("div", "detail", "Inspect: " + problem.inspect.join("  ·  ")));
+      } else {
+        item.appendChild(el("div", "meta", "Inspect: mi explain " + problem.code));
       }
       item.dataset.search = [problem.code, problem.title, problem.detail, problem.device, problem.severity].join(" ").toLowerCase();
       list.appendChild(item);
@@ -1106,7 +1277,10 @@
     query.set("panel", panel);
     query.set("mode", "window");
     query.set("refresh", String(state.refresh));
-    query.set("title", "my-info · " + meta.title);
+    query.set("title", "my-info · " + uiLabel(meta.title));
+    if (state.lang) {
+      query.set("lang", state.lang);
+    }
     var url = location.pathname + "?" + query.toString();
     if (state.token) {
       url += "#token=" + encodeURIComponent(state.token);
@@ -1248,6 +1422,26 @@
 
     var params = new URLSearchParams(location.search);
     var hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+    var requestedLang = params.get("lang");
+    if (requestedLang === "en" || requestedLang === "zh" || requestedLang === "both") {
+      state.lang = requestedLang;
+    }
+    // The sidebar is static HTML; translate its text after selecting a language.
+    Array.prototype.forEach.call(document.querySelectorAll("[data-panel]"), function (button) {
+      var panel = button.getAttribute("data-panel");
+      var meta = PANEL_META[panel];
+      var spans = button.querySelectorAll("span");
+      var label = spans.length > 1 ? spans[1] : null;
+      if (meta && label) {
+        label.textContent = uiLabel(meta.title);
+      }
+    });
+    var dialogTitle = document.querySelector("#token-dialog h2");
+    var dialogText = document.querySelector("#token-dialog p");
+    var dialogButton = document.querySelector("#token-dialog button");
+    if (dialogTitle) dialogTitle.textContent = uiLabel("API token required");
+    if (dialogText) dialogText.textContent = uiLabel("This server requires an API token. Enter the token printed when it started.");
+    if (dialogButton) dialogButton.textContent = uiLabel("Connect");
     var requestedPanel = params.get("panel");
     if (requestedPanel && PANEL_META[requestedPanel]) {
       state.panel = requestedPanel;
@@ -1286,7 +1480,7 @@
         modeBadge.classList.remove("hidden");
       }
       var customTitle = params.get("title");
-      document.title = customTitle || "my-info · " + PANEL_META[state.panel].title;
+      document.title = customTitle || "my-info · " + uiLabel(PANEL_META[state.panel].title);
     } else {
       document.title = "my-info";
     }

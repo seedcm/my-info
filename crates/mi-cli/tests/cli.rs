@@ -60,6 +60,82 @@ fn version_and_help_work_without_config() {
 }
 
 #[test]
+fn bilingual_help_and_items_are_available() {
+    let output = run(&["help"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("Sub-items") || text.contains("子项"));
+    assert!(text.contains("app"));
+    assert!(text.contains("explain"));
+
+    let output = run(&["cpu", "usage", "--lang", "zh", "--no-config"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("使用率"));
+    assert!(!text.contains("Load average"));
+
+    let value = run_json(&["cpu", "usage", "-j", "--no-config"]);
+    assert_eq!(value["items"], serde_json::json!(["cpu.usage"]));
+    assert!(value["cpu"].is_object());
+}
+
+#[test]
+fn app_targets_and_lock_are_parsed() {
+    let pid = std::process::id().to_string();
+    let output = run(&["app", "--pid", &pid, "--lang", "en", "--no-config"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let output = run(&["app", "cpu", "-lock2"]);
+    assert_eq!(output.status.code(), Some(2));
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("interactive terminal"));
+
+    let output = run(&["app", "--process", "firefox", "cpu", "-lock2", "--help"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("app.cpu"));
+    assert!(text.contains("process=firefox"));
+    assert!(text.contains("lock"));
+}
+
+#[test]
+fn problems_expose_inspection_paths() {
+    let output = run(&["problem", "-d", "--lang", "en", "--no-config"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("Inspect"));
+    assert!(text.contains("mi explain"));
+
+    let output = run(&["explain", "pci.no_driver"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("lspci"));
+    assert!(text.contains("mi problem"));
+}
+
+#[test]
+fn question_mark_shows_combination_help() {
+    let output = run(&["cpu", "usage", "?"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("cpu.usage"));
+    assert!(text.contains("Resolved combination"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn device_pci_item_filters_json_rows() {
+    let value = run_json(&["device", "pci", "-j", "--no-config"]);
+    let devices = value["devices"].as_array().unwrap();
+    assert!(!devices.is_empty());
+    assert!(devices.iter().all(|device| device["bus"] == "pci"));
+}
+
+#[test]
 fn summary_is_valid_json() {
     let value = run_json(&["-j", "--no-config"]);
     assert_eq!(value["schema"], "mi.report/v1");

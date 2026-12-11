@@ -33,13 +33,16 @@ my-info/
     src/engine.rs            Request -> Report orchestration
     src/sections.rs          Sections bit set, Level
     src/privacy.rs           redaction policy
-    src/context.rs           per-report typed cache and fixture root
+    src/items.rs             bilingual sub-item registry and focus selectors
+    src/lang.rs              auto/en/zh/both label translation
+    src/diagnostics.rs       problem-code inspection guides
+    src/context.rs           per-report typed cache, targets and fixture root
     src/hwdb.rs              pci.ids / usb.ids lookup and class names
     src/util.rs              parsing, formatting, base64, mount escapes
     src/time.rs              UTC ISO-8601 without chrono
     src/collectors/
       mod.rs                 Collector trait, registry, platform metadata
-      linux/                 /proc, /sys, EDID, df, ip, getprop, param
+      linux/                 /proc, /sys, EDID, df, ip, hyprctl/wmctrl, getprop, param
       windows/               one fixed PowerShell/CIM query + mapping
       fallback.rs            minimal platform report
     src/render/
@@ -48,15 +51,15 @@ my-info/
       csv.rs, markdown.rs, html.rs
   crates/mi-cli/
     src/main.rs              exit codes
-    src/args.rs              grammar parser
-    src/config.rs            file/env/CLI precedence
+    src/args.rs              grammar parser, items/targets/lock
+    src/config.rs            file/env/CLI precedence, language
+    src/help.rs              bilingual help, combination help, explain
     src/commands.rs          dispatch, export, watch, selftest
     src/server.rs            HTTP/1.1 server, API, assets
     src/browser.rs           browser launcher
-    src/help.rs              help text
     web/                     HTML, CSS, JS (embedded at compile time)
   docs/                      this documentation
-  scripts/                   smoke test and privacy scan
+  scripts/                   smoke test, privacy scan, update helper
   packaging/systemd/         example user unit
 ```
 
@@ -225,8 +228,9 @@ cookie.
 
 ## Testing
 
-- Unit tests cover parsers (meminfo, cpuinfo, mounts, df, ip, fib_trie, routes, EDID), privacy,
-  time, hwdb, args, HTTP helpers and renderers.
+- Unit tests cover parsers (meminfo, cpuinfo, mounts, df, ip, fib_trie, routes, EDID), app
+  /proc and Hyprland parsing, items, language labels, diagnostics, privacy,
+  time, hwdb, args, lock/target grammar, HTTP helpers and renderers.
 - CLI integration tests spawn the binary and validate JSON, formats, config and exit codes.
 - Cross-target `cargo check --all-targets` validates Windows, Android and OpenHarmony code.
 - CI runs fmt, clippy with `-D warnings`, tests and cross-checks.
