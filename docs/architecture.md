@@ -19,6 +19,8 @@ crates/mi-core/      数据模型、采集引擎、渲染
   sections.rs        信息域位集合与详细级别
   items.rs           中英双子项注册表与聚焦选择
   menu.rs            01–20 编号/英文菜单树与聚焦映射
+  inspect.rs         目标/子进程策略（none/direct/depth/all）
+  collectors/…       ProcessInfo.parent_pid/depth 进程树
   lang.rs            auto/en/zh/both 标签翻译
   diagnostics.rs     问题代码排查指南
   context.rs         单次报告缓存、目标选择与 fixture 根目录

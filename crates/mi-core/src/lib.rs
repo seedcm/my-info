@@ -33,7 +33,7 @@ pub mod util;
 pub use context::Context;
 pub use engine::{Engine, Request};
 pub use error::{Error, Result};
-pub use inspect::Targets;
+pub use inspect::{ChildPolicy, Targets};
 pub use lang::Language;
 pub use menu::MenuNode;
 pub use model::Report;

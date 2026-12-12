@@ -27,6 +27,7 @@ mi ABCDEFG... abcdefg... -abcdefg...
 - **多格式输出**：彩色终端表格、纯文本、JSON、CSV、Markdown、自包含 HTML。
 - **本地接口**：只读 HTTP JSON API、Prometheus 指标，以及适合轮询的短时缓存；默认只监听 127.0.0.1。
 - **应用/进程/窗口**：`mi app` 查看进程与窗口；`--pid`、`--process`、`--window`、`--application` 精确选择；`--lock2` 锁定焦点并每 2 秒刷新。
+- **目标监控**：`mi monitor steam` 一次性显示指定应用/窗口/进程及全部子进程，并附带 CPU、内存、温度、GPU 摘要；`-lock1` 实时刷新。`--children direct|none|N` 控制子进程范围。
 - **子项参数**：`mi cpu usage`、`mi display fps`、`mi device pci`、`mi problem warning` 等可组合，中英文别名均可。
 - **多窗口**：`mi ui --panel cpu --panel device` 可以打开多个固定面板窗口；每个窗口只刷新自己的数据。
 - **完整信息优先**：默认显示完整主机名、MAC、序列号、UUID、IP、进程命令和窗口信息；`--strict` 才主动遮蔽，便于分享报告。
@@ -160,6 +161,8 @@ mi 0101            # 主机名
 mi hostname        # 主机名（英文参数）
 mi system          # 系统完整信息
 mi summary         # 简短总览
+mi monitor steam   # 指定应用 + 全部子进程 + 硬件摘要
+mi monitor steam -lock1  # 每 1 秒刷新
 mi 20              # 完整信息（等同 mi all）
 mi cpu j           # CPU，JSON
 mi problem         # 只列问题
@@ -198,13 +201,14 @@ mi <CODE|NAME> [options]        # 01 / 0101 / hostname / windows
 | `gpu` | `graphics`, `video` | 显卡和驱动 |
 | `disk` | `storage`, `drive` | 块设备、分区、挂载、使用率 |
 | `network` | `net`, `nic` | 网卡、地址、流量 |
-| `display` | `screen`, `monitor` | 显示器、接口、EDID、分辨率 |
+| `display` | `screen`, `monitors` | 显示器、接口、EDID、分辨率 |
 | `sensor` | `temp`, `thermal` | 温度、风扇、电压、功耗 |
 | `battery` | `bat` | 电源和电池 |
 | `device` | `dev`, `hw` | PCI/USB/平台/ACPI 设备清单 |
 | `driver` | `drv` | 内核模块和已绑定驱动 |
 | `problem` | `prob`, `prb`, `issue` | 无驱动、未知、故障、过热的硬件 |
 | `health` | `hlt`, `check` | 汇总健康状态 |
+| `monitor` | `focus`, `target` | 跟踪应用/窗口/进程及其子进程，附带系统与硬件摘要 |
 | `app` | `apps`, `ps`, `task` | 应用、进程、窗口实时检查 |
 | `explain` | `why`, `inspect`, `diagnose` | 解释问题代码或子项并给出排查命令 |
 | `serve` | `srv` | 启动 JSON API 和仪表盘 |
@@ -344,6 +348,10 @@ mi 0101                     # 主机名
 mi hostname                 # 主机名（英文参数）
 mi 20                       # 完整报告（等同 mi all）
 mi summary                  # 简短总览
+mi monitor steam            # 目标 + 全部子进程 + 硬件摘要
+mi monitor steam -lock1     # 每 1 秒刷新
+mi monitor --window YouTube --children direct
+mi monitor --pid 15723 --depth 2 -lock1
 mi system                   # 系统与固件
 mi cpu dj                   # CPU 详细 + JSON
 mi all A -j                 # 完整 JSON

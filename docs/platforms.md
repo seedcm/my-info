@@ -21,8 +21,8 @@
 - 传感器/电源：`/sys/class/hwmon`、`/sys/class/thermal`、`/sys/class/power_supply`。
 - 网络：`/sys/class/net`、`/proc/net/route`、`ip -o -4 addr`、`/proc/net/fib_trie`（回退）、
   `/proc/net/if_inet6`、`/proc/net/wireless`。
-- 应用：`/proc/<pid>/status|stat|cmdline`；窗口用 Hyprland `hyprctl clients -j` 或
-  X11 `wmctrl -lp`。窗口工具缺失时只显示进程。
+- 应用：`/proc/<pid>/status|stat|cmdline`；`mi monitor` 从 `stat` 的 PPid 构建完整进程树。
+  窗口用 Hyprland `hyprctl clients -j` 或 X11 `wmctrl -lp`。窗口工具缺失时只显示进程。
 
 ### 权限与限制
 
@@ -31,7 +31,7 @@
 - 容器中的 DMI/`/sys` 可能来自宿主机；程序不会尝试逃逸命名空间。
 - 网络文件系统可能拖慢 `df`；程序只做固定只读调用，并可优雅降级。
 - 默认完整显示本机标识；`--strict` 才会遮蔽路径、用户名、命令、窗口标题等。
-- Windows 进程 CPU 是启动以来的平均值；窗口几何/类信息受 `Get-Process` 限制。
+- Windows 进程 CPU 是启动以来的平均值；`mi monitor` 通过 `Win32_Process.ParentProcessId` 构建进程树，窗口几何/类信息受 `Get-Process` 限制。
 - Android/OpenHarmony 的 `/sys` 和进程访问受 SELinux/沙箱限制；窗口枚举通常不可用。
 - 实际链接 Android/OpenHarmony 需要本地 NDK/SDK linker；仓库不提交机器相关路径。
 

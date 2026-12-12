@@ -82,7 +82,8 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
         | Command::Driver
         | Command::Problem
         | Command::Health
-        | Command::App => show_report(&args, settings),
+        | Command::App
+        | Command::Monitor => show_report(&args, settings),
         Command::Version | Command::Help | Command::License => Ok(0),
     }
 }
@@ -403,6 +404,7 @@ fn selftest() -> Result<u8> {
         device_limit: 100,
         targets: mi_core::Targets::default(),
         items: Vec::new(),
+        monitor: false,
         root: None,
     };
     let report = Engine::collect(&request);
@@ -455,6 +457,7 @@ fn build_request(args: &Args, settings: &Settings) -> Request {
         device_limit: settings.device_limit,
         targets: args.targets.clone(),
         items: args.items.clone(),
+        monitor: args.command == Command::Monitor,
         root: None,
     }
 }
@@ -495,6 +498,7 @@ fn render_options(args: &Args, settings: &Settings, format: Format) -> RenderOpt
         language: settings.language,
         lock: args.lock,
         menu: args.menu_code.as_deref().and_then(menu::find_code),
+        monitor: args.command == Command::Monitor,
     }
 }
 

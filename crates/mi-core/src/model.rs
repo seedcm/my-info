@@ -64,6 +64,9 @@ pub struct Report {
     pub problems: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health: Option<Health>,
+    /// Focused monitor metadata (targets, roots and descendant policy).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<MonitorInfo>,
 }
 
 impl Report {
@@ -110,6 +113,7 @@ impl Report {
             && self.windows.is_empty()
             && self.problems.is_empty()
             && self.health.is_none()
+            && self.monitor.is_none()
     }
 }
 
@@ -440,8 +444,26 @@ pub struct ProcessInfo {
     pub started_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// Parent process ID when the platform exposes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_pid: Option<u32>,
+    /// Tree depth relative to a monitor target root (root = 0).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<u32>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub window_count: usize,
+}
+
+/// Metadata for a focused monitor report.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MonitorInfo {
+    /// Human-readable target filters.
+    pub targets: Vec<String>,
+    /// PIDs that matched the target filters directly.
+    pub roots: Vec<u32>,
+    /// `none`, `direct`, `depth=N` or `all`.
+    pub children: String,
 }
 
 /// A top-level window and its geometry.

@@ -11,7 +11,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::context::Context;
-use crate::model::{ProcessInfo, Report, WindowInfo};
+use crate::model::{MonitorInfo, ProcessInfo, Report, WindowInfo};
 use crate::sections::Sections;
 use crate::time;
 use crate::util;
@@ -35,7 +35,14 @@ impl Collector for AppCollector {
     fn collect(&self, ctx: &Context, report: &mut Report) -> crate::error::Result<()> {
         let mut windows = read_windows(ctx, report);
         let window_map = group_windows(&windows);
-        let mut processes = read_processes(ctx, &windows, &window_map);
+        let (mut processes, roots) = read_processes(ctx, &windows, &window_map);
+        if ctx.monitor {
+            report.monitor = Some(MonitorInfo {
+                targets: ctx.targets.describe(),
+                roots,
+                children: ctx.targets.children.label(),
+            });
+        }
         if ctx.targets.is_empty() {
             processes.sort_by(|left, right| {
                 right
@@ -51,7 +58,7 @@ impl Collector for AppCollector {
             if processes.is_empty() && windows.is_empty() {
                 report.note(format!(
                     "no process or window matched the target filters ({})",
-                    target_summary(ctx)
+                    ctx.targets.describe().join(" ")
                 ));
             }
         }
@@ -94,37 +101,10 @@ fn window_matches(ctx: &Context, window: &WindowInfo) -> bool {
     })
 }
 
-fn target_summary(ctx: &Context) -> String {
-    let mut parts = Vec::new();
-    if !ctx.targets.pids.is_empty() {
-        parts.push(format!(
-            "pid={}",
-            ctx.targets
-                .pids
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(",")
-        ));
-    }
-    if !ctx.targets.processes.is_empty() {
-        parts.push(format!("process={}", ctx.targets.processes.join(",")));
-    }
-    if !ctx.targets.windows.is_empty() {
-        parts.push(format!("window={}", ctx.targets.windows.join(",")));
-    }
-    if !ctx.targets.applications.is_empty() {
-        parts.push(format!(
-            "application={}",
-            ctx.targets.applications.join(",")
-        ));
-    }
-    parts.join(" ")
-}
-
 #[derive(Debug, Clone, Default)]
 struct RawProcess {
     pid: u32,
+    parent_pid: u32,
     name: String,
     state: Option<String>,
     uid: Option<u32>,
@@ -147,7 +127,7 @@ fn read_processes(
     ctx: &Context,
     windows: &[WindowInfo],
     window_map: &HashMap<u32, Vec<usize>>,
-) -> Vec<ProcessInfo> {
+) -> (Vec<ProcessInfo>, Vec<u32>) {
     let current_uid = read_current_uid(ctx);
     let boot = read_boot_epoch(ctx);
     let mut raw = Vec::new();
@@ -169,13 +149,34 @@ fn read_processes(
         }
     }
 
+    let mut roots: Vec<u32> = Vec::new();
+    let mut depths: HashMap<u32, u32> = HashMap::new();
     let mut selected: Vec<&RawProcess> = if ctx.targets.is_empty() {
         raw.iter().collect()
     } else {
-        raw.iter()
+        let parent_map: HashMap<u32, u32> = raw
+            .iter()
+            .map(|process| (process.pid, process.parent_pid))
+            .collect();
+        // Do not let the target needle match the running mi process or the
+        // shell/script that launched it. Explicit --pid still wins.
+        let mut excluded: HashSet<u32> = HashSet::new();
+        let mut ancestor = std::process::id();
+        while excluded.insert(ancestor) {
+            match parent_map.get(&ancestor) {
+                Some(parent) if *parent != 0 && *parent != ancestor => ancestor = *parent,
+                _ => break,
+            }
+        }
+
+        let matched: Vec<&RawProcess> = raw
+            .iter()
             .filter(|process| {
                 if ctx.targets.pids.contains(&process.pid) {
                     return true;
+                }
+                if excluded.contains(&process.pid) {
+                    return false;
                 }
                 let (class, title) = window_info(process.pid, windows, window_map);
                 ctx.targets.matches(
@@ -186,6 +187,64 @@ fn read_processes(
                     title.as_deref(),
                 )
             })
+            .collect();
+        let matched_pids: HashSet<u32> = matched.iter().map(|process| process.pid).collect();
+
+        // A broad name such as "steam" also matches steamwebhelper and other
+        // descendants. Keep only the topmost matched process as a root, unless
+        // the PID was explicitly requested.
+        let tree_mode = ctx.monitor || ctx.targets.children != crate::inspect::ChildPolicy::None;
+        for process in &matched {
+            if tree_mode && !ctx.targets.pids.contains(&process.pid) {
+                let mut parent = process.parent_pid;
+                let mut has_matched_ancestor = false;
+                while parent != 0 && parent != process.pid {
+                    if matched_pids.contains(&parent) {
+                        has_matched_ancestor = true;
+                        break;
+                    }
+                    match parent_map.get(&parent) {
+                        Some(next) => parent = *next,
+                        None => break,
+                    }
+                }
+                if has_matched_ancestor {
+                    continue;
+                }
+            }
+            if !roots.contains(&process.pid) {
+                roots.push(process.pid);
+                depths.insert(process.pid, 0);
+            }
+        }
+
+        let mut included: HashSet<u32> = roots.iter().copied().collect();
+        if ctx.targets.children != crate::inspect::ChildPolicy::None {
+            let mut children: HashMap<u32, Vec<&RawProcess>> = HashMap::new();
+            for process in &raw {
+                children
+                    .entry(process.parent_pid)
+                    .or_default()
+                    .push(process);
+            }
+            let mut queue: Vec<(u32, u32)> = roots.iter().map(|pid| (*pid, 0)).collect();
+            while let Some((parent, depth)) = queue.pop() {
+                let next = depth.saturating_add(1);
+                if !ctx.targets.children.includes(next) {
+                    continue;
+                }
+                if let Some(items) = children.get(&parent) {
+                    for child in items {
+                        if included.insert(child.pid) {
+                            depths.insert(child.pid, next);
+                            queue.push((child.pid, next));
+                        }
+                    }
+                }
+            }
+        }
+        raw.iter()
+            .filter(|process| included.contains(&process.pid))
             .collect()
     };
 
@@ -238,23 +297,40 @@ fn read_processes(
                 Some(time::iso8601(UNIX_EPOCH + Duration::from_secs(started)))
             }),
             command: process.command.clone(),
+            parent_pid: Some(process.parent_pid),
+            depth: if ctx.monitor || ctx.targets.children != crate::inspect::ChildPolicy::None {
+                depths.get(&process.pid).copied()
+            } else {
+                None
+            },
             window_count: window_map.get(&process.pid).map(Vec::len).unwrap_or(0),
         });
     }
-    output.sort_by(|left, right| {
-        right
-            .cpu_percent
-            .unwrap_or(0.0)
-            .total_cmp(&left.cpu_percent.unwrap_or(0.0))
-            .then_with(|| right.memory_bytes.cmp(&left.memory_bytes))
-            .then_with(|| left.pid.cmp(&right.pid))
-    });
-    output
+    if !ctx.targets.is_empty()
+        && (ctx.monitor || ctx.targets.children != crate::inspect::ChildPolicy::None)
+    {
+        output.sort_by(|left, right| {
+            left.depth
+                .unwrap_or(0)
+                .cmp(&right.depth.unwrap_or(0))
+                .then_with(|| left.pid.cmp(&right.pid))
+        });
+    } else {
+        output.sort_by(|left, right| {
+            right
+                .cpu_percent
+                .unwrap_or(0.0)
+                .total_cmp(&left.cpu_percent.unwrap_or(0.0))
+                .then_with(|| right.memory_bytes.cmp(&left.memory_bytes))
+                .then_with(|| left.pid.cmp(&right.pid))
+        });
+    }
+    (output, roots)
 }
 
 fn proc_ticks(ctx: &Context, pid: u32) -> Option<u64> {
     let stat = ctx.read(&format!("/proc/{pid}/stat"))?;
-    let (utime, stime, _) = parse_stat(&stat)?;
+    let (_, utime, stime, _) = parse_stat(&stat)?;
     Some(utime.saturating_add(stime))
 }
 
@@ -262,11 +338,12 @@ fn read_process(ctx: &Context, pid: u32) -> Option<RawProcess> {
     let base = format!("/proc/{pid}");
     let status = ctx.read(&format!("{base}/status"))?;
     let stat = ctx.read(&format!("{base}/stat"))?;
-    let (utime, stime, starttime) = parse_stat(&stat)?;
+    let (parent_pid, utime, stime, starttime) = parse_stat(&stat)?;
     let name = field(&status, "Name:").unwrap_or_else(|| pid.to_string());
     let command = read_command(ctx, pid);
     let mut process = RawProcess {
         pid,
+        parent_pid,
         name: name.clone(),
         state: field(&status, "State:"),
         uid: field(&status, "Uid:").and_then(|uid| uid.split_whitespace().next()?.parse().ok()),
@@ -306,16 +383,17 @@ fn read_command(ctx: &Context, pid: u32) -> Option<String> {
     }
 }
 
-fn parse_stat(text: &str) -> Option<(u64, u64, u64)> {
+fn parse_stat(text: &str) -> Option<(u32, u64, u64, u64)> {
     let close = text.rfind(')')?;
     let rest: Vec<&str> = text[close + 1..].split_whitespace().collect();
     if rest.len() < 20 {
         return None;
     }
+    let parent_pid = rest.get(1)?.parse().ok()?;
     let utime = rest.get(11)?.parse().ok()?;
     let stime = rest.get(12)?.parse().ok()?;
     let starttime = rest.get(19)?.parse().ok()?;
-    Some((utime, stime, starttime))
+    Some((parent_pid, utime, stime, starttime))
 }
 
 fn field(status: &str, key: &str) -> Option<String> {
@@ -541,7 +619,7 @@ mod tests {
     #[test]
     fn parses_proc_stat_with_spaces_in_name() {
         let text = "123 (my app) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27";
-        let (utime, stime, start) = parse_stat(text).unwrap();
+        let (_, utime, stime, start) = parse_stat(text).unwrap();
         assert_eq!(utime, 11);
         assert_eq!(stime, 12);
         assert_eq!(start, 19);

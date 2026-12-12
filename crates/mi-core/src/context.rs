@@ -27,6 +27,8 @@ pub struct Context {
     pub device_limit: usize,
     /// Selected processes/windows for the application inspector.
     pub targets: Targets,
+    /// Focused monitor mode (process tree + hardware summary).
+    pub monitor: bool,
     /// Fixed timestamp for reproducible reports.
     pub now: SystemTime,
     root: PathBuf,
@@ -41,6 +43,7 @@ impl Context {
             cpu_sample_ms,
             device_limit,
             targets: Targets::default(),
+            monitor: false,
             now: SystemTime::now(),
             root: PathBuf::from("/"),
             cache: Mutex::new(HashMap::new()),
@@ -54,6 +57,11 @@ impl Context {
     }
 
     /// Collect from a fixture root instead of `/`. Used by tests.
+    pub fn with_monitor(mut self, monitor: bool) -> Self {
+        self.monitor = monitor;
+        self
+    }
+
     pub fn with_root(mut self, root: impl Into<PathBuf>) -> Self {
         self.root = root.into();
         self

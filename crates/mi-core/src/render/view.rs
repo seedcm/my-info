@@ -83,12 +83,22 @@ pub fn build(report: &Report, options: &RenderOptions) -> View {
 
     let requested: Vec<&str> = report.sections.iter().map(String::as_str).collect();
     let limit = row_limit(report.level.as_str(), options.level);
-    for (key, title) in ORDER {
-        if !requested.contains(&key) && !requested.is_empty() {
-            continue;
+    if options.monitor {
+        view.sections.push(build_section(
+            report,
+            "app",
+            "Target monitor",
+            options,
+            limit,
+        ));
+    } else {
+        for (key, title) in ORDER {
+            if !requested.contains(&key) && !requested.is_empty() {
+                continue;
+            }
+            let section = build_section(report, key, title, options, limit);
+            view.sections.push(section);
         }
-        let section = build_section(report, key, title, options, limit);
-        view.sections.push(section);
     }
 
     if view.sections.is_empty() {
@@ -1051,7 +1061,245 @@ fn build_drivers(
     section.tables.push(table);
 }
 
+fn build_monitor(report: &Report, section: &mut SectionView) {
+    if let Some(system) = &report.system {
+        field(section, "Host", system.hostname.clone());
+        field(section, "System", system.name.clone());
+        field(section, "Kernel", system.kernel.clone());
+        field(
+            section,
+            "Uptime",
+            system.uptime_seconds.map(time::format_duration),
+        );
+    }
+    if let Some(monitor) = &report.monitor {
+        if !monitor.targets.is_empty() {
+            field(section, "Targets", Some(monitor.targets.join(" ")));
+        }
+        if !monitor.roots.is_empty() {
+            field(
+                section,
+                "Root processes",
+                Some(
+                    monitor
+                        .roots
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+            );
+        }
+        field(section, "Children", Some(monitor.children.clone()));
+    }
+    field(
+        section,
+        "Processes",
+        Some(report.processes.len().to_string()),
+    );
+    field(section, "Windows", Some(report.windows.len().to_string()));
+
+    if let Some(cpu) = &report.cpu {
+        let mut parts = Vec::new();
+        if let Some(usage) = cpu.usage_percent {
+            parts.push(format!("{usage:.1}%"));
+        }
+        if !cpu.load_average.is_empty() {
+            parts.push(format!(
+                "load {}",
+                cpu.load_average
+                    .iter()
+                    .map(|value| format!("{value:.2}"))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            ));
+        }
+        if let Some(model) = &cpu.model {
+            parts.push(model.clone());
+        }
+        if !parts.is_empty() {
+            field(section, "CPU", Some(parts.join(" · ")));
+        }
+    }
+    if let Some(memory) = &report.memory {
+        let percent = memory
+            .percent_used
+            .map(|value| format!(" · {value:.1}%"))
+            .unwrap_or_default();
+        field(
+            section,
+            "Memory",
+            Some(format!(
+                "{} / {}{}",
+                util::format_bytes(memory.used_bytes),
+                util::format_bytes(memory.total_bytes),
+                percent
+            )),
+        );
+    }
+    if let Some((value, unit)) = monitor_cpu_temperature(report) {
+        field(
+            section,
+            "CPU temperature",
+            Some(format!("{value:.1} {unit}")),
+        );
+    }
+    if let Some(gpu) = report.gpus.first() {
+        let mut parts = Vec::new();
+        if let Some(model) = &gpu.model {
+            parts.push(model.clone());
+        }
+        if let Some(temp) = gpu.temperature_c {
+            parts.push(format!("{temp:.0} °C"));
+        }
+        if let Some(util) = gpu.utilization_percent {
+            parts.push(format!("{util:.0}% util"));
+        }
+        if !parts.is_empty() {
+            field(section, "GPU", Some(parts.join(" · ")));
+        }
+    }
+
+    if report.processes.is_empty() {
+        section
+            .messages
+            .push("No process matched the monitor target.".to_string());
+    } else {
+        let rows = report
+            .processes
+            .iter()
+            .map(|process| {
+                let depth = process.depth.unwrap_or(0) as usize;
+                vec![
+                    process.pid.to_string(),
+                    process
+                        .parent_pid
+                        .map(|pid| pid.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    depth.to_string(),
+                    format!("{}{}", "  ".repeat(depth), process.name),
+                    process
+                        .application
+                        .clone()
+                        .unwrap_or_else(|| "-".to_string()),
+                    process
+                        .cpu_percent
+                        .map(|value| format!("{value:.1}%"))
+                        .unwrap_or_else(|| "-".to_string()),
+                    process
+                        .memory_bytes
+                        .map(util::format_bytes)
+                        .unwrap_or_else(|| "-".to_string()),
+                    process
+                        .threads
+                        .map(|value| value.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    process.state.clone().unwrap_or_else(|| "-".to_string()),
+                    process
+                        .started_at
+                        .clone()
+                        .unwrap_or_else(|| "-".to_string()),
+                    process.window_count.to_string(),
+                    process.command.clone().unwrap_or_else(|| "-".to_string()),
+                ]
+            })
+            .collect();
+        section.tables.push(TableView {
+            title: Some("Process tree".to_string()),
+            columns: vec![
+                "PID".to_string(),
+                "PPID".to_string(),
+                "Depth".to_string(),
+                "Process".to_string(),
+                "Application".to_string(),
+                "CPU".to_string(),
+                "Memory".to_string(),
+                "Threads".to_string(),
+                "State".to_string(),
+                "Started".to_string(),
+                "Windows".to_string(),
+                "Command".to_string(),
+            ],
+            rows,
+        });
+    }
+
+    if !report.windows.is_empty() {
+        let rows = report
+            .windows
+            .iter()
+            .map(|window| {
+                vec![
+                    window.id.clone(),
+                    window
+                        .application
+                        .clone()
+                        .unwrap_or_else(|| "-".to_string()),
+                    window.title.clone(),
+                    window
+                        .pid
+                        .map(|pid| pid.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    window.workspace.clone().unwrap_or_else(|| "-".to_string()),
+                    window.monitor.clone().unwrap_or_else(|| "-".to_string()),
+                    format_geometry(window),
+                    if window.focused { "yes" } else { "no" }.to_string(),
+                ]
+            })
+            .collect();
+        section.tables.push(TableView {
+            title: Some("Windows".to_string()),
+            columns: vec![
+                "ID".to_string(),
+                "Application".to_string(),
+                "Title".to_string(),
+                "PID".to_string(),
+                "Workspace".to_string(),
+                "Monitor".to_string(),
+                "Geometry".to_string(),
+                "Focused".to_string(),
+            ],
+            rows,
+        });
+    }
+}
+
+fn monitor_cpu_temperature(report: &Report) -> Option<(f64, String)> {
+    let mut best: Option<&crate::model::SensorInfo> = None;
+    for sensor in &report.sensors {
+        if sensor.kind != "temperature" {
+            continue;
+        }
+        let chip = sensor.chip.as_deref().unwrap_or("").to_ascii_lowercase();
+        let name = sensor.name.to_ascii_lowercase();
+        let cpu = chip.contains("coretemp")
+            || chip.contains("k10temp")
+            || chip.contains("zenpower")
+            || chip == "cpu"
+            || name.contains("package")
+            || name.contains("tctl");
+        if !cpu {
+            continue;
+        }
+        if best.is_none_or(|current| sensor.value > current.value) {
+            best = Some(sensor);
+        }
+    }
+    if best.is_none() {
+        best = report
+            .sensors
+            .iter()
+            .filter(|sensor| sensor.kind == "temperature")
+            .max_by(|left, right| left.value.total_cmp(&right.value));
+    }
+    best.map(|sensor| (sensor.value, sensor.unit.clone()))
+}
+
 fn build_app(report: &Report, section: &mut SectionView, options: &RenderOptions, limit: usize) {
+    if options.monitor {
+        build_monitor(report, section);
+        return;
+    }
     if report.processes.is_empty() && report.windows.is_empty() {
         section.messages.push(
             "Process and window information is not available (try --process, --window or --pid)."
@@ -1318,6 +1566,15 @@ fn build_health(report: &Report, section: &mut SectionView) {
 fn field(section: &mut SectionView, label: &str, value: Option<String>) {
     if let Some(value) = value.filter(|value| !value.is_empty()) {
         section.fields.push((label.to_string(), value));
+    }
+}
+
+fn format_geometry(window: &crate::model::WindowInfo) -> String {
+    match (window.x, window.y, window.width, window.height) {
+        (Some(x), Some(y), Some(width), Some(height)) => {
+            format!("{x},{y} {width}x{height}")
+        }
+        _ => "-".to_string(),
     }
 }
 

@@ -240,6 +240,12 @@ fn combination(args: &Args) -> String {
                 args.targets.applications.join(",")
             ));
         }
+        if !args.targets.queries.is_empty() {
+            output.push_str(&format!(" target={}", args.targets.queries.join(",")));
+        }
+        if args.targets.children != mi_core::ChildPolicy::None {
+            output.push_str(&format!(" children={}", args.targets.children.label()));
+        }
         output.push('\n');
     }
     if args.lock {
@@ -319,6 +325,14 @@ fn menu_help(node: &'static menu::MenuNode) -> String {
 fn command_help(command: Command) -> String {
     let mut output = String::new();
     match command {
+        Command::Monitor => {
+            return "Usage: mi monitor <TARGET...> [options]\n用法：mi monitor <目标...> [选项]\n\n\
+Follow an application, window, process or PID and include descendants (all by default).\n\
+跟踪应用、窗口、进程或 PID，并默认包含全部子进程。\n\
+Options / 选项:\n  --children all|direct|none|N   子进程策略，默认 all\n  --depth N                       只包含 N 层子进程\n  --no-children                   只看目标进程\n  --pid/--process/--window/--application\n  -lock1                          每 1 秒刷新（需要终端）\n\n\
+Examples / 示例:\n  mi monitor steam\n  mi monitor steam -lock1\n  mi monitor --window YouTube --children direct\n  mi monitor --pid 1234 --depth 2 -lock1\n"
+                .to_string();
+        }
         Command::Index => {
             return "Usage: mi [CODE|NAME] [options]\n用法：mi [编号|英文] [选项]\n\n\
 Bare mi prints the numbered bilingual index. mi 01 / mi system shows system data; mi 0101 / mi hostname shows one field.\n\
@@ -437,6 +451,7 @@ fn general() -> String {
     output.push_str("Commands / 命令:\n");
     for (names, command) in [
         ("index, menu, tree", Command::Index),
+        ("monitor, focus, target", Command::Monitor),
         ("summary, sum", Command::Summary),
         ("all, everything", Command::All),
         ("system, sys, os", Command::System),
@@ -445,7 +460,7 @@ fn general() -> String {
         ("gpu, graphics", Command::Gpu),
         ("disk, storage, drive", Command::Disk),
         ("network, net, nic", Command::Network),
-        ("display, screen, monitor", Command::Display),
+        ("display, screen, monitors", Command::Display),
         ("sensor, temp, thermal", Command::Sensor),
         ("battery, bat", Command::Battery),
         ("device, dev, hw", Command::Device),

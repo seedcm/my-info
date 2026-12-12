@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 
 use mi_core::render::Format;
-use mi_core::{Language, Level, PrivacyMode, Sections, Targets, items, menu};
+use mi_core::{ChildPolicy, Language, Level, PrivacyMode, Sections, Targets, items, menu};
 
 use crate::app::{AppError, Result};
 
@@ -49,6 +49,7 @@ impl ColorChoice {
 pub enum Command {
     #[default]
     Index,
+    Monitor,
     Summary,
     All,
     System,
@@ -82,6 +83,7 @@ impl Command {
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "index" | "menu" | "tree" | "catalog" => Self::Index,
+            "monitor" | "focus" | "target" => Self::Monitor,
             "summary" | "sum" | "overview" => Self::Summary,
             "all" | "everything" | "full" => Self::All,
             "system" | "sys" | "os" => Self::System,
@@ -90,7 +92,7 @@ impl Command {
             "gpu" | "graphics" | "video" => Self::Gpu,
             "disk" | "disks" | "storage" | "stor" | "drive" | "drives" => Self::Disk,
             "network" | "net" | "nic" => Self::Network,
-            "display" | "displays" | "disp" | "screen" | "monitor" | "monitors" => Self::Display,
+            "display" | "displays" | "disp" | "screen" | "monitors" => Self::Display,
             "sensor" | "sensors" | "sens" | "temp" | "thermal" => Self::Sensor,
             "battery" | "batteries" | "bat" => Self::Battery,
             "device" | "devices" | "dev" | "hardware" | "hw" => Self::Device,
@@ -116,6 +118,7 @@ impl Command {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Index => "index",
+            Self::Monitor => "monitor",
             Self::Summary => "summary",
             Self::All => "all",
             Self::System => "system",
@@ -149,6 +152,7 @@ impl Command {
     pub const fn default_sections(self) -> Sections {
         match self {
             Self::Index => Sections::NONE,
+            Self::Monitor => Sections::MONITOR,
             Self::Summary => Sections::SUMMARY,
             Self::All | Self::Serve | Self::Ui | Self::Watch | Self::Export => Sections::ALL,
             Self::System => Sections::SYSTEM,
@@ -180,6 +184,7 @@ impl Command {
             self,
             Self::Summary
                 | Self::All
+                | Self::Monitor
                 | Self::System
                 | Self::Cpu
                 | Self::Memory
@@ -206,6 +211,9 @@ impl Command {
     pub const fn description(self) -> &'static str {
         match self {
             Self::Index => "numbered bilingual index (01-20) for quick lookup",
+            Self::Monitor => {
+                "focused target/process-tree monitor with live system and hardware summary"
+            }
             Self::Summary => "short overview of the most useful sections (explicit)",
             Self::All => "all available information",
             Self::System => "operating system, firmware and board",
@@ -240,6 +248,7 @@ impl Command {
     pub const fn description_zh(self) -> &'static str {
         match self {
             Self::Index => "编号与英文参数菜单（裸 mi 默认）",
+            Self::Monitor => "监控指定应用/窗口/进程及其子进程，并显示系统与硬件摘要",
             Self::Summary => "最常用信息域的简短概览（显式）",
             Self::All => "全部可用信息",
             Self::System => "操作系统、固件与主板",
@@ -275,6 +284,10 @@ impl Command {
 pub struct Args {
     pub command: Command,
     pub explicit_command: bool,
+    /// Positional target names after `mi monitor`.
+    pub monitor_targets: Vec<String>,
+    /// Descendant policy for monitor/app targets.
+    pub children: Option<ChildPolicy>,
     /// Canonical numbered menu code when invoked as `mi 0101` / `mi hostname`.
     pub menu_code: Option<String>,
     pub sections: Sections,
@@ -327,6 +340,8 @@ impl Default for Args {
         Self {
             command: Command::Index,
             explicit_command: false,
+            monitor_targets: Vec::new(),
+            children: None,
             menu_code: None,
             sections: Sections::ALL,
             level: None,
@@ -466,6 +481,13 @@ impl Args {
                 index += 1;
                 continue;
             }
+            if command == Some(Command::Monitor) {
+                if !token.trim().is_empty() {
+                    args.monitor_targets.push(token);
+                }
+                index += 1;
+                continue;
+            }
             // For a single-section command, an item such as `app cpu` or
             // `battery health` wins over the same word being a section name.
             if command.is_some_and(|command| {
@@ -549,6 +571,39 @@ impl Args {
         {
             command = Command::All;
         }
+        if command == Command::Monitor {
+            for target in &args.monitor_targets {
+                if let Ok(pid) = target.parse::<u32>() {
+                    if pid > 0 {
+                        args.targets.push_pid(pid);
+                        continue;
+                    }
+                }
+                if !args.targets.queries.iter().any(|value| value == target) {
+                    args.targets.queries.push(target.clone());
+                }
+            }
+            if args.targets.is_empty() && !args.help && !args.version {
+                return Err(AppError::usage(
+                    "mi monitor requires a target: mi monitor steam, mi monitor --pid 1234, or --window/--application",
+                ));
+            }
+            if !args.items.is_empty() {
+                return Err(AppError::usage(
+                    "monitor uses targets, not --item; use --children to select descendants",
+                ));
+            }
+        }
+        if let Some(children) = args.children {
+            if !matches!(command, Command::Monitor | Command::App) {
+                return Err(AppError::usage(
+                    "--children/--depth only applies to monitor or app",
+                ));
+            }
+            args.targets.children = children;
+        } else if command == Command::Monitor {
+            args.targets.children = ChildPolicy::All;
+        }
         let mut selected_sections = menu_section.unwrap_or_else(|| {
             selection.sections.unwrap_or_else(|| {
                 if main_seen {
@@ -558,7 +613,7 @@ impl Args {
                 }
             })
         });
-        if !args.targets.is_empty() {
+        if !args.targets.is_empty() || command == Command::Monitor {
             selected_sections.insert(Sections::APP);
         }
 
@@ -733,6 +788,23 @@ fn apply_long(
             .targets
             .processes
             .push(non_empty(value("process")?, "process")?),
+        "children" | "tree" => {
+            let raw = value("children")?;
+            args.children = Some(ChildPolicy::from_name(&raw).ok_or_else(|| {
+                AppError::usage(format!(
+                    "unknown children policy '{raw}'; use all, direct, none or a depth number"
+                ))
+            })?);
+        }
+        "depth" => {
+            let depth = parse_u64(&value("depth")?, "depth")?;
+            if depth > u32::MAX as u64 {
+                return Err(AppError::usage("depth is too large"));
+            }
+            args.children = Some(ChildPolicy::Depth(depth as u32));
+        }
+        "no-children" => args.children = Some(ChildPolicy::None),
+        "direct" => args.children = Some(ChildPolicy::Direct),
         "window" => args
             .targets
             .windows
@@ -1091,6 +1163,29 @@ mod tests {
         assert_eq!(args.command, Command::Index);
         assert_eq!(args.sections, Sections::NONE);
         assert_eq!(args.menu_code, None);
+    }
+
+    #[test]
+    fn parses_monitor_targets_and_children() {
+        let args = parse(&["monitor", "steam", "-lock1"]).unwrap();
+        assert_eq!(args.command, Command::Monitor);
+        assert_eq!(args.targets.queries, vec!["steam"]);
+        assert_eq!(args.targets.children, ChildPolicy::All);
+        assert_eq!(args.sections, Sections::MONITOR);
+        assert!(args.watch);
+
+        let args = parse(&["monitor", "--process", "steam", "--children", "direct"]).unwrap();
+        assert_eq!(args.targets.processes, vec!["steam"]);
+        assert_eq!(args.targets.children, ChildPolicy::Direct);
+
+        let args = parse(&["monitor", "steam", "--no-children"]).unwrap();
+        assert_eq!(args.targets.children, ChildPolicy::None);
+
+        let args = parse(&["monitor", "steam", "--depth", "2"]).unwrap();
+        assert_eq!(args.targets.children, ChildPolicy::Depth(2));
+
+        assert!(parse(&["monitor"]).is_err());
+        assert!(parse(&["monitor", "steam", "--item", "app.cpu"]).is_err());
     }
 
     #[test]

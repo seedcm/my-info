@@ -26,6 +26,8 @@ pub struct Request {
     pub targets: Targets,
     /// Canonical sub-item focus.
     pub items: Vec<String>,
+    /// Render a focused monitor report with the process tree summary.
+    pub monitor: bool,
     /// Optional fixture root for tests and reproducible reports.
     pub root: Option<PathBuf>,
 }
@@ -40,6 +42,7 @@ impl Default for Request {
             device_limit: 100_000,
             targets: Targets::default(),
             items: Vec::new(),
+            monitor: false,
             root: None,
         }
     }
@@ -82,6 +85,7 @@ impl Engine {
             request.device_limit,
         );
         context = context.with_targets(request.targets.clone());
+        context = context.with_monitor(request.monitor);
         if let Some(root) = &request.root {
             context = context.with_root(root.clone());
         }
@@ -201,14 +205,27 @@ fn sort_report(report: &mut Report) {
             .cmp(&left.devices)
             .then_with(|| left.name.cmp(&right.name))
     });
-    report.processes.sort_by(|left, right| {
-        right
-            .cpu_percent
-            .unwrap_or(0.0)
-            .total_cmp(&left.cpu_percent.unwrap_or(0.0))
-            .then_with(|| right.memory_bytes.cmp(&left.memory_bytes))
-            .then_with(|| left.pid.cmp(&right.pid))
-    });
+    if report
+        .processes
+        .iter()
+        .any(|process| process.depth.is_some())
+    {
+        report.processes.sort_by(|left, right| {
+            left.depth
+                .unwrap_or(0)
+                .cmp(&right.depth.unwrap_or(0))
+                .then_with(|| left.pid.cmp(&right.pid))
+        });
+    } else {
+        report.processes.sort_by(|left, right| {
+            right
+                .cpu_percent
+                .unwrap_or(0.0)
+                .total_cmp(&left.cpu_percent.unwrap_or(0.0))
+                .then_with(|| right.memory_bytes.cmp(&left.memory_bytes))
+                .then_with(|| left.pid.cmp(&right.pid))
+        });
+    }
     report.windows.sort_by(|left, right| {
         right
             .focused

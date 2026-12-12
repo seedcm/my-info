@@ -203,6 +203,53 @@ fn explicit_summary_is_curated() {
 }
 
 #[test]
+fn monitor_requires_a_target() {
+    let output = run(&["monitor", "--no-config"]);
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn monitor_reports_target_process_tree() {
+    let pid = std::process::id();
+    let pid_text = pid.to_string();
+    let value = run_json(&[
+        "monitor",
+        "--pid",
+        &pid_text,
+        "--no-children",
+        "-j",
+        "--lang",
+        "en",
+        "--no-config",
+    ]);
+    assert!(
+        value["monitor"]["roots"]
+            .as_array()
+            .is_some_and(|roots| roots.iter().any(|root| root.as_u64() == Some(pid as u64)))
+    );
+    assert_eq!(value["monitor"]["children"], "none");
+    assert!(value["processes"].as_array().is_some_and(|processes| {
+        processes.iter().any(|process| {
+            process["pid"].as_u64() == Some(pid as u64) && process["depth"].as_u64() == Some(0)
+        })
+    }));
+
+    let output = run(&[
+        "monitor",
+        "--pid",
+        &pid_text,
+        "--no-children",
+        "--lang",
+        "en",
+        "--no-config",
+    ]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("Target monitor"));
+    assert!(text.contains("Process tree"));
+}
+
+#[test]
 fn cpu_json_only_contains_cpu() {
     let value = run_json(&["cpu", "j", "--no-config"]);
     assert!(value["cpu"].is_object());

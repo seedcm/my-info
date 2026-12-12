@@ -89,6 +89,8 @@ pub struct RenderOptions {
     pub lock: bool,
     /// Numbered menu focus, when invoked as `mi 0101` / `mi hostname`.
     pub menu: Option<&'static crate::menu::MenuNode>,
+    /// Focused monitor output (target process tree + hardware summary).
+    pub monitor: bool,
 }
 
 impl Default for RenderOptions {
@@ -104,6 +106,7 @@ impl Default for RenderOptions {
             language: Language::Auto,
             lock: false,
             menu: None,
+            monitor: false,
         }
     }
 }

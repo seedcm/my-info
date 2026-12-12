@@ -33,11 +33,12 @@ mi <CODE|NAME> [options]        # 01 / 0101 / hostname / windows
 | `gpu` | `graphics`, `video` | 显卡、驱动、显存、温度、利用率 |
 | `disk` | `storage`, `drive` | 块设备、分区、挂载、容量 |
 | `network` | `net`, `nic` | 网卡、地址、流量、无线信号 |
-| `display` | `screen`, `monitor` | 显示器、接口、EDID、分辨率、刷新率 |
+| `display` | `screen`, `monitors` | 显示器、接口、EDID、分辨率、刷新率 |
 | `sensor` | `temp`, `thermal` | 温度、风扇、电压、电流、功率 |
 | `battery` | `bat` | 交流电源、电池、健康度 |
 | `device` | `dev`, `hw` | PCI/USB/平台/ACPI 设备（含未绑定） |
 | `driver` | `drv` | 已加载模块与已绑定驱动 |
+| `monitor` | `focus`, `target` | 跟踪应用/窗口/进程及其子进程，附带系统与硬件摘要 |
 | `app` | `apps`, `ps`, `task` | 进程、窗口、应用实时信息 |
 | `problem` | `prob`, `prb`, `issue` | 无驱动、未知、故障、过热等问题 |
 | `health` | `hlt`, `check` | 健康汇总与检查项 |
@@ -91,6 +92,25 @@ mi all -j     # 完整 JSON（裸 mi -j 是菜单 JSON）
 
 子编号为四位（如 `0101`）；英文/中文名称唯一时可直接使用，重名时用编号（例如
 `model` 对应 `0201` 和 `1101`，需写 `mi 0201` 或 `mi 1101`）。
+
+### 目标监控 `monitor`
+
+```bash
+mi monitor steam                       # 一次性：进程树 + 硬件摘要
+mi monitor steam -lock1                # 每 1 秒刷新（终端）
+mi monitor "YouTube" --children direct # 窗口目标 + 直接子进程
+mi monitor --pid 15723 --depth 2       # 精确 PID，最多 2 层子进程
+mi monitor steam --no-children         # 只看目标进程
+mi monitor steam --children all        # 默认：全部后代
+mi monitor --window foot --children all
+```
+
+- 位置参数按进程名、窗口标题/类匹配，不会误匹配启动脚本的命令行。
+- `--process` 显式使用进程名/命令行子串，范围更宽。
+- `--children all` 默认；`direct` 直接子进程；`none` 不含子进程；数字或
+  `--depth N` 限制层数。
+- 输出：目标、根 PID、子进程策略、进程树、窗口，以及 CPU/负载、内存、CPU 温度、
+  GPU 温度和利用率摘要。`-lock1` 需要交互式终端。
 
 ### 信息域字母
 
@@ -251,13 +271,14 @@ precedence over MAIN.
 | `gpu` | `graphics`, `video` | gpu |
 | `disk` | `storage`, `drive` | disk |
 | `network` | `net`, `nic` | network |
-| `display` | `screen`, `monitor` | display |
+| `display` | `screen`, `monitors` | display |
 | `sensor` | `temp`, `thermal` | sensor |
 | `battery` | `bat` | battery |
 | `device` | `dev`, `hw` | device |
 | `driver` | `drv` | driver |
 | `problem` | `prob`, `prb`, `issue` | problem |
 | `health` | `hlt`, `check` | health |
+| `monitor` | `focus`, `target` | system, cpu, memory, gpu, sensor, app |
 | `app` | `apps`, `ps`, `task` | app (processes + windows) |
 | `explain` | `why`, `inspect`, `diagnose` | none |
 | `serve` | `srv` | server, all |
@@ -286,6 +307,23 @@ mi all -j     # complete JSON (bare mi -j is menu JSON)
 
 Codes are two digits for groups and four for children. Unique English/Chinese names work
 directly; ambiguous names require a code (for example `model` is `0201` or `1101`).
+
+## Target monitor
+
+```bash
+mi monitor steam                       # one-shot: tree + hardware summary
+mi monitor steam -lock1                # refresh every second
+mi monitor "YouTube" --children direct # window target + direct children
+mi monitor --pid 15723 --depth 2       # exact PID, at most two levels
+mi monitor steam --no-children         # roots only
+mi monitor steam --children all        # default: every descendant
+```
+
+Positional targets match process names and window title/class (not command lines);
+explicit `--process` matches command lines too. `--children` accepts `all`, `direct`,
+`none` or a depth; `--depth N` is equivalent. Output includes target roots, the process
+tree, matched windows, and CPU/load, memory, CPU temperature and GPU summary. `-lock1`
+requires an interactive terminal.
 
 ## MAIN letters
 

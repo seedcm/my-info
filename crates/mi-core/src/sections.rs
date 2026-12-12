@@ -44,6 +44,9 @@ impl Sections {
     pub const ALL: Self = Self(0x3fff);
     /// The curated set used by the explicit `summary` command.
     pub const SUMMARY: Self = Self(0x193f);
+    /// System/hardware plus process tree for the focused `monitor` command.
+    pub const MONITOR: Self =
+        Self((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 13));
 
     /// Build a set from raw bits. Unknown bits are ignored.
     pub const fn from_bits(bits: u16) -> Self {

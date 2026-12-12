@@ -28,6 +28,9 @@ New capabilities:
 - **Numbered menu**: bare `mi` prints a bilingual 01–20 tree; `mi 01`, `mi 0101`,
   `mi hostname`, `mi windows` and other English/Chinese names print the matching live data.
   `mi index -j` (or bare `mi -j`) emits the `mi.menu/v1` catalogue.
+- **Target monitor** (`monitor`): follow an app/window/process with all, direct, none or
+  depth-limited descendants; one-shot or `-lockN` live; includes process tree, windows and
+  CPU/memory/temperature/GPU summary. `parent_pid`/`depth`/`monitor` metadata added to JSON.
 - **App inspector** (`W` / `app`): Linux/Windows process metadata, CPU/memory, command lines,
   Hyprland/X11 or Windows windows, target filters (`--pid`, `--process`, `--window`,
   `--application`) and a dashboard panel.

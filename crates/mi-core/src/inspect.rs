@@ -4,6 +4,70 @@
 //! 目标选择同时支持 PID、进程名、应用名和窗口标题。所有匹配条件取并集，
 //! 这样用户可以只给一个条件，也可以组合多个条件做精确调试。
 
+/// How many descendants of matched target roots to include.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChildPolicy {
+    #[default]
+    None,
+    /// Include direct children only.
+    Direct,
+    /// Include descendants up to and including this depth.
+    Depth(u32),
+    /// Include every descendant.
+    All,
+}
+
+impl ChildPolicy {
+    pub fn from_name(value: &str) -> Option<Self> {
+        match value.to_ascii_lowercase().as_str() {
+            "none" | "no" | "off" | "0" => Some(Self::None),
+            "direct" | "children" | "1" => Some(Self::Direct),
+            "all" | "descendants" | "tree" | "inf" | "infinite" => Some(Self::All),
+            other => other.parse::<u32>().ok().map(Self::Depth),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Direct => "direct",
+            Self::Depth(depth) => match depth {
+                0 => "none",
+                1 => "direct",
+                2 => "depth=2",
+                3 => "depth=3",
+                4 => "depth=4",
+                5 => "depth=5",
+                6 => "depth=6",
+                7 => "depth=7",
+                8 => "depth=8",
+                _ => "depth",
+            },
+            Self::All => "all",
+        }
+    }
+
+    /// Actual policy label, including numeric depth.
+    pub fn label(self) -> String {
+        match self {
+            Self::None => "none".to_string(),
+            Self::Direct => "direct".to_string(),
+            Self::Depth(depth) => format!("depth={depth}"),
+            Self::All => "all".to_string(),
+        }
+    }
+
+    /// True when a descendant at `depth` (1 = direct child) is included.
+    pub const fn includes(self, depth: u32) -> bool {
+        match self {
+            Self::None => false,
+            Self::Direct => depth <= 1,
+            Self::Depth(limit) => depth <= limit,
+            Self::All => true,
+        }
+    }
+}
+
 /// Filters used when collecting the `app` section.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Targets {
@@ -15,6 +79,10 @@ pub struct Targets {
     pub windows: Vec<String>,
     /// Case-insensitive application/process/window class substring.
     pub applications: Vec<String>,
+    /// Generic monitor query: process name, window class/title (not command line).
+    pub queries: Vec<String>,
+    /// Include descendants of matched root processes.
+    pub children: ChildPolicy,
 }
 
 impl Targets {
@@ -24,6 +92,7 @@ impl Targets {
             && self.processes.is_empty()
             && self.windows.is_empty()
             && self.applications.is_empty()
+            && self.queries.is_empty()
     }
 
     /// Merge another target set, preserving first-seen order.
@@ -46,6 +115,45 @@ impl Targets {
                 self.applications.push(value.clone());
             }
         }
+        for value in &other.queries {
+            if !self.queries.contains(value) {
+                self.queries.push(value.clone());
+            }
+        }
+        if other.children != ChildPolicy::None {
+            self.children = other.children;
+        }
+    }
+
+    /// Human-readable target filter summary.
+    pub fn describe(&self) -> Vec<String> {
+        let mut parts = Vec::new();
+        if !self.pids.is_empty() {
+            parts.push(format!(
+                "pid={}",
+                self.pids
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ));
+        }
+        if !self.processes.is_empty() {
+            parts.push(format!("process={}", self.processes.join(",")));
+        }
+        if !self.windows.is_empty() {
+            parts.push(format!("window={}", self.windows.join(",")));
+        }
+        if !self.applications.is_empty() {
+            parts.push(format!("application={}", self.applications.join(",")));
+        }
+        if !self.queries.is_empty() {
+            parts.push(format!("target={}", self.queries.join(",")));
+        }
+        if self.children != ChildPolicy::None {
+            parts.push(format!("children={}", self.children.label()));
+        }
+        parts
     }
 
     /// Add a PID, ignoring duplicates.
@@ -80,6 +188,10 @@ impl Targets {
         };
         self.processes.iter().any(|needle| hits(needle))
             || self.applications.iter().any(|needle| hits(needle))
+            || self.queries.iter().any(|needle| {
+                let needle = needle.to_ascii_lowercase();
+                process.contains(&needle) || class.contains(&needle) || title.contains(&needle)
+            })
             || self.windows.iter().any(|needle| {
                 class.contains(&needle.to_ascii_lowercase())
                     || title.contains(&needle.to_ascii_lowercase())
@@ -98,11 +210,28 @@ mod tests {
             processes: vec!["firefox".into()],
             windows: vec!["youtube".into()],
             applications: vec!["chromium".into()],
+            ..Targets::default()
         };
         assert!(targets.matches(42, "anything", "", None, None));
         assert!(targets.matches(1, "firefox-bin", "", None, None));
         assert!(targets.matches(2, "other", "", Some("chromium"), None));
         assert!(targets.matches(3, "other", "", Some("chrome"), Some("YouTube")));
         assert!(!targets.matches(4, "other", "", Some("terminal"), Some("shell")));
+    }
+
+    #[test]
+    fn queries_and_child_policy() {
+        let targets = Targets {
+            queries: vec!["firefox".into()],
+            children: ChildPolicy::All,
+            ..Targets::default()
+        };
+        assert!(targets.matches(1, "firefox-bin", "", None, None));
+        assert!(targets.matches(2, "other", "", Some("firefox"), None));
+        assert!(!targets.matches(3, "other", "firefox --foo", None, None));
+        assert!(ChildPolicy::Direct.includes(1));
+        assert!(!ChildPolicy::Direct.includes(2));
+        assert!(ChildPolicy::Depth(2).includes(2));
+        assert!(!ChildPolicy::Depth(2).includes(3));
     }
 }

@@ -1,6 +1,6 @@
 //! Map the CIM snapshot to the platform-neutral report model.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -818,22 +818,116 @@ pub fn app(ctx: &Context, report: &mut Report) {
     let data = &snapshot.data;
     let processes = ps::array(data, "processes");
     let now = time::unix_secs(ctx.now);
+
+    let mut parent_by_pid = HashMap::new();
+    for process in &processes {
+        let Some(pid) = ps::u64(process, "Id").and_then(|value| u32::try_from(value).ok()) else {
+            continue;
+        };
+        if let Some(parent) = ps::u64(process, "ParentProcessId")
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|parent| *parent != 0 && *parent != pid)
+        {
+            parent_by_pid.insert(pid, parent);
+        }
+    }
+
+    let mut roots = Vec::new();
+    let mut selected = HashSet::new();
+    let mut depths: HashMap<u32, u32> = HashMap::new();
+    if !ctx.targets.is_empty() {
+        let mut excluded = HashSet::new();
+        let mut ancestor = std::process::id();
+        while excluded.insert(ancestor) {
+            match parent_by_pid.get(&ancestor) {
+                Some(parent) => ancestor = *parent,
+                None => break,
+            }
+        }
+
+        let mut matched = Vec::new();
+        for process in &processes {
+            let Some(pid) = ps::u64(process, "Id").and_then(|value| u32::try_from(value).ok())
+            else {
+                continue;
+            };
+            if ctx.targets.pids.contains(&pid) {
+                matched.push(pid);
+                continue;
+            }
+            if excluded.contains(&pid) {
+                continue;
+            }
+            let name = ps::string(process, "ProcessName").unwrap_or_else(|| format!("pid {pid}"));
+            let path = ps::string(process, "Path");
+            let title = ps::string(process, "MainWindowTitle").filter(|value| !value.is_empty());
+            let command = command_text(ctx, &name, path.as_deref());
+            if ctx
+                .targets
+                .matches(pid, &name, &command, Some(&name), title.as_deref())
+            {
+                matched.push(pid);
+            }
+        }
+        let matched_set: HashSet<u32> = matched.iter().copied().collect();
+        let tree_mode = ctx.monitor || ctx.targets.children != crate::inspect::ChildPolicy::None;
+        for pid in matched {
+            if tree_mode && !ctx.targets.pids.contains(&pid) {
+                let mut parent = parent_by_pid.get(&pid).copied();
+                let mut has_matched_ancestor = false;
+                while let Some(value) = parent {
+                    if matched_set.contains(&value) {
+                        has_matched_ancestor = true;
+                        break;
+                    }
+                    parent = parent_by_pid.get(&value).copied();
+                }
+                if has_matched_ancestor {
+                    continue;
+                }
+            }
+            if !roots.contains(&pid) {
+                roots.push(pid);
+                depths.insert(pid, 0);
+            }
+        }
+
+        selected = roots.iter().copied().collect();
+        if ctx.targets.children != crate::inspect::ChildPolicy::None {
+            let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+            for (pid, parent) in &parent_by_pid {
+                children.entry(*parent).or_default().push(*pid);
+            }
+            let mut queue: Vec<(u32, u32)> = roots.iter().map(|pid| (*pid, 0)).collect();
+            while let Some((parent, depth)) = queue.pop() {
+                let next = depth.saturating_add(1);
+                if !ctx.targets.children.includes(next) {
+                    continue;
+                }
+                if let Some(items) = children.get(&parent) {
+                    for child in items {
+                        if selected.insert(*child) {
+                            depths.insert(*child, next);
+                            queue.push((*child, next));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let mut rows: Vec<(ProcessInfo, Vec<WindowInfo>)> = Vec::new();
     for process in processes {
         let Some(pid) = ps::u64(process, "Id").and_then(|value| u32::try_from(value).ok()) else {
             continue;
         };
+        if !ctx.targets.is_empty() && !selected.contains(&pid) {
+            continue;
+        }
         let name = ps::string(process, "ProcessName").unwrap_or_else(|| format!("pid {pid}"));
         let path = ps::string(process, "Path");
         let title = ps::string(process, "MainWindowTitle").filter(|value| !value.is_empty());
         let command = command_text(ctx, &name, path.as_deref());
-        let matched = ctx.targets.is_empty()
-            || ctx
-                .targets
-                .matches(pid, &name, &command, Some(&name), title.as_deref());
-        if !matched {
-            continue;
-        }
         let cpu_seconds = ps::f64(process, "CPU");
         let started = process.get("StartTime").and_then(ps::date_epoch);
         let elapsed = started
@@ -890,6 +984,12 @@ pub fn app(ctx: &Context, report: &mut Report) {
                     )
                 }),
                 command: Some(command),
+                parent_pid: parent_by_pid.get(&pid).copied(),
+                depth: if ctx.monitor || ctx.targets.children != crate::inspect::ChildPolicy::None {
+                    depths.get(&pid).copied()
+                } else {
+                    None
+                },
                 window_count: 0,
             },
             windows,
@@ -897,17 +997,26 @@ pub fn app(ctx: &Context, report: &mut Report) {
     }
 
     let limit = ctx.device_limit;
-    rows.sort_by(|left, right| {
-        right
-            .0
-            .cpu_percent
-            .unwrap_or(0.0)
-            .total_cmp(&left.0.cpu_percent.unwrap_or(0.0))
-            .then_with(|| right.0.memory_bytes.cmp(&left.0.memory_bytes))
-    });
+    if ctx.monitor || ctx.targets.children != crate::inspect::ChildPolicy::None {
+        rows.sort_by(|left, right| {
+            left.0
+                .depth
+                .unwrap_or(0)
+                .cmp(&right.0.depth.unwrap_or(0))
+                .then_with(|| left.0.pid.cmp(&right.0.pid))
+        });
+    } else {
+        rows.sort_by(|left, right| {
+            right
+                .0
+                .cpu_percent
+                .unwrap_or(0.0)
+                .total_cmp(&left.0.cpu_percent.unwrap_or(0.0))
+                .then_with(|| right.0.memory_bytes.cmp(&left.0.memory_bytes))
+        });
+    }
     rows.truncate(limit);
-    let selected_pids: std::collections::HashSet<u32> =
-        rows.iter().map(|(process, _)| process.pid).collect();
+    let selected_pids: HashSet<u32> = rows.iter().map(|(process, _)| process.pid).collect();
     for (process, windows) in &mut rows {
         process.window_count = windows.len();
         report.windows.extend(windows.drain(..));
@@ -917,6 +1026,13 @@ pub fn app(ctx: &Context, report: &mut Report) {
         report
             .windows
             .retain(|window| window.pid.is_some_and(|pid| selected_pids.contains(&pid)));
+    }
+    if ctx.monitor {
+        report.monitor = Some(crate::model::MonitorInfo {
+            targets: ctx.targets.describe(),
+            roots: roots.clone(),
+            children: ctx.targets.children.label(),
+        });
     }
     report
         .windows

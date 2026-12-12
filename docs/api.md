@@ -192,7 +192,8 @@ Top-level fields:
 | `battery` | object? | AC state and batteries |
 | `devices` | array | PCI/USB/platform/ACPI inventory |
 | `drivers` | array | modules and drivers |
-| `processes` | array | selected processes, CPU/memory/command |
+| `processes` | array | selected processes, CPU/memory/command, `parent_pid`/`depth` in a target tree |
+| `monitor` | object | focused monitor metadata: `targets`, `roots`, `children` |
 | `windows` | array | selected windows, title/class/geometry |
 | `problems` | array | findings |
 | `health` | object? | aggregated checks |
@@ -233,7 +234,7 @@ Device: `id`, `bus`, `address`, `name`, `vendor`, `vendor_id`, `device_id`, `cla
 Driver: `name`, `kind`, `version`, `vendor`, `devices`, `loaded`.
 
 Process: `pid`, `name`, `application`, `user`, `state`, `cpu_percent`, `cpu_time_ms`,
-`memory_bytes`, `virtual_bytes`, `threads`, `started_at`, `command`, `window_count`.
+`parent_pid`, `depth` (tree order), `memory_bytes`, `virtual_bytes`, `threads`, `started_at`, `command`, `window_count`.
 `cpu_percent` is sampled over `--cpu-sample-ms`; with `0` it is omitted.
 
 Window: `id`, `title`, `class`, `application`, `pid`, `workspace`, `monitor`, `x`, `y`,

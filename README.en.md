@@ -29,6 +29,7 @@ mi ABCDEFG... abcdefg... -abcdefg...
 - **Five output formats**: coloured text, plain text, JSON, CSV, Markdown and self-contained HTML.
 - **Local API**: read-only JSON endpoints, Prometheus metrics, polling-friendly caching; loopback by default.
 - **Apps, processes and windows**: `mi app` inspects them; `--pid`, `--process`, `--window` and `--application` select exact targets; `--lock2` pins the focus and refreshes every 2 seconds.
+- **Target monitor**: `mi monitor steam` shows one app/window/process and all descendants with a CPU, memory, temperature and GPU summary; `-lock1` refreshes live. `--children direct|none|N` limits the tree.
 - **Sub-items**: `mi cpu usage`, `mi display fps`, `mi device pci` and `mi problem warning` compose freely; Chinese and English aliases work.
 - **Multiple windows**: `mi ui --panel cpu --panel device` opens pinned dashboard windows; each refreshes only its own data.
 - **Completeness first**: hostnames, MAC addresses, serial numbers, UUIDs, IP addresses, process commands and window titles are complete by default; `--strict` is the explicit opt-in for masking before sharing.
@@ -147,6 +148,8 @@ mi 0101            # hostname
 mi hostname        # hostname (English selector)
 mi system          # complete system section
 mi summary         # short overview
+mi monitor steam   # app + all descendants + hardware summary
+mi monitor steam -lock1  # refresh every second
 mi 20              # complete report (same as mi all)
 mi cpu j           # CPU as JSON
 mi problem         # only problems
@@ -185,13 +188,14 @@ mi <CODE|NAME> [options]        # 01 / 0101 / hostname / windows
 | `gpu` | `graphics`, `video` | Graphics adapters and drivers |
 | `disk` | `storage`, `drive` | Block devices, mounts and usage |
 | `network` | `net`, `nic` | Interfaces, addresses, traffic |
-| `display` | `screen`, `monitor` | Monitors, connectors, EDID |
+| `display` | `screen`, `monitors` | Monitors, connectors, EDID |
 | `sensor` | `temp`, `thermal` | Temperatures, fans, voltages, power |
 | `battery` | `bat` | AC and batteries |
 | `device` | `dev`, `hw` | PCI/USB/platform/ACPI inventory |
 | `driver` | `drv` | Kernel modules and bound drivers |
 | `problem` | `prob`, `prb`, `issue` | Missing drivers, unknown/faulty/hot hardware |
 | `health` | `hlt`, `check` | Aggregated health |
+| `monitor` | `focus`, `target` | Follow an app/window/process tree with a live system/hardware summary |
 | `app` | `apps`, `ps`, `task` | Applications, processes and windows |
 | `explain` | `why`, `inspect`, `diagnose` | Explain a problem code or sub-item |
 | `serve` | `srv` | JSON API and dashboard server |
@@ -332,6 +336,10 @@ mi 0101                     # hostname
 mi hostname                 # hostname (English selector)
 mi 20                       # complete report (same as mi all)
 mi summary                  # short overview
+mi monitor steam            # target + all descendants + hardware summary
+mi monitor steam -lock1     # refresh every second
+mi monitor --window YouTube --children direct
+mi monitor --pid 15723 --depth 2 -lock1
 mi system                   # OS and firmware
 mi cpu dj                   # CPU detail + JSON
 mi all A -j                 # complete JSON

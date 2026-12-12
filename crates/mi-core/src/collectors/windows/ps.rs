@@ -48,7 +48,9 @@ $out.network_configs = @(Get-CimInstance Win32_NetworkAdapterConfiguration | Sel
 $out.batteries = @(Get-CimInstance Win32_Battery | Select-Object Name,EstimatedChargeRemaining,BatteryStatus,DesignVoltage,Chemistry,DeviceID,Status,EstimatedRunTime)
 $out.thermal_zones = @(Get-CimInstance -Namespace root/WMI -ClassName MSAcpi_ThermalZoneTemperature | Select-Object InstanceName,CurrentTemperature)
 $out.pnp_devices = @(Get-CimInstance Win32_PnPEntity | Select-Object Name,Manufacturer,DeviceID,PNPClass,Status,ConfigManagerErrorCode,Service)
-$out.processes = @(Get-Process | Select-Object Id,ProcessName,CPU,WorkingSet64,PrivateMemorySize64,StartTime,MainWindowTitle,Responding,Path,@{Name='ThreadCount';Expression={$_.Threads.Count}})
+$parentMap = @{}
+Get-CimInstance Win32_Process | ForEach-Object { $parentMap[[int]$_.ProcessId] = [int]$_.ParentProcessId }
+$out.processes = @(Get-Process | Select-Object Id,ProcessName,CPU,WorkingSet64,PrivateMemorySize64,StartTime,MainWindowTitle,Responding,Path,@{Name='ThreadCount';Expression={$_.Threads.Count}},@{Name='ParentProcessId';Expression={$parentMap[[int]$_.Id]}})
 $out.signed_drivers = @(Get-CimInstance Win32_PnPSignedDriver | Select-Object DeviceName,DriverVersion,DriverProviderName,DriverDate,InfName,DeviceClass,DeviceID)
 $out.system_drivers = @(Get-CimInstance Win32_SystemDriver | Where-Object State -eq 'Running' | Select-Object Name,State,StartMode)
 $out.perf = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" | Select-Object Name,PercentProcessorTime
