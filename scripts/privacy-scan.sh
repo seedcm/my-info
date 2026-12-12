@@ -7,10 +7,10 @@ if [ "$#" -gt 0 ]; then
     case "$1" in
         --static) MODE="static" ;;
         -h|--help)
-            echo "Usage: scripts/privacy-scan.sh [--static]"
+            echo "Usage: scripts/privacy-scan.sh [--static] / 用法：scripts/privacy-scan.sh [--static]"
             exit 0
             ;;
-        *) echo "unknown option: $1" >&2; exit 2 ;;
+        *) echo "unknown option: $1 / 未知选项: $1" >&2; exit 2 ;;
     esac
 fi
 
@@ -20,7 +20,7 @@ report() {
     label="$1"
     files="$2"
     if [ -n "$files" ]; then
-        echo "privacy: $label"
+        echo "privacy: $label / 隐私检查: $label"
         echo "$files" | sed 's/^/  /'
         FAIL=1
     fi
@@ -114,8 +114,8 @@ if [ "$MODE" = "dynamic" ]; then
 fi
 
 if [ "$FAIL" -eq 0 ]; then
-    echo "privacy scan passed ($MODE)"
+    echo "privacy scan passed ($MODE) / 隐私扫描通过（$MODE）"
 else
-    echo "privacy scan failed: remove or mask the values above" >&2
+    echo "privacy scan failed: remove or mask the values above / 隐私扫描失败：请删除或遮蔽上面的值" >&2
     exit 1
 fi

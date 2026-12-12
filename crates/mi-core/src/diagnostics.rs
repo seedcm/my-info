@@ -1,4 +1,5 @@
 //! Human-readable diagnostics for problem codes.
+//! 中文：问题代码的中英文原因、排查建议和只读命令。
 //!
 //! The guide is intentionally read-only. It points at standard system tools
 //! and the exact `mi` command that shows the relevant section again.

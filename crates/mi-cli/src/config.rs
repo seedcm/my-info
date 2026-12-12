@@ -1,3 +1,5 @@
+//! 中文：配置文件、环境变量与 CLI 的优先级。
+//!
 //! Configuration file, environment and CLI precedence.
 
 use std::net::IpAddr;
@@ -54,7 +56,7 @@ impl Default for Settings {
             language: Language::Auto,
             refresh_seconds: 2,
             cpu_sample_ms: 120,
-            device_limit: 500,
+            device_limit: 100_000,
             token: None,
             server: ServerSettings {
                 port: 8787,
@@ -332,8 +334,8 @@ fn validate(settings: &Settings) -> Result<()> {
     if settings.cpu_sample_ms > 2_000 {
         return Err(AppError::usage("CPU sample interval must be 0-2000 ms"));
     }
-    if settings.device_limit == 0 || settings.device_limit > 5_000 {
-        return Err(AppError::usage("device limit must be between 1 and 5000"));
+    if settings.device_limit == 0 || settings.device_limit > 100_000 {
+        return Err(AppError::usage("device limit must be between 1 and 100000"));
     }
     if settings.ui.window_width < 200 || settings.ui.window_width > 4_000 {
         return Err(AppError::usage("window width must be between 200 and 4000"));
@@ -493,7 +495,7 @@ pub fn init(path: &Path, force: bool) -> Result<()> {
         "lang": "auto",
         "refresh_seconds": 2,
         "cpu_sample_ms": 120,
-        "device_limit": 500,
+        "device_limit": 100000,
         "server": {
             "port": 8787,
             "bind": "127.0.0.1",

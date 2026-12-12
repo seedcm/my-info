@@ -1,4 +1,5 @@
 //! Language selection and bilingual labels.
+//! 中文：auto/en/zh/both 语言选择与字段标签翻译。
 //!
 //! Labels are translated at render time; data values (device names, process
 //! names, paths) are never translated.  Help text is bilingual independently.

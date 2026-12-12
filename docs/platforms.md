@@ -1,4 +1,42 @@
-# Platform notes and build guide
+# Platform notes and build guide / 平台说明与构建指南
+
+## 中文说明
+
+| 平台 | 后端 | 状态 | 运行要求 |
+| --- | --- | --- | --- |
+| Linux | `/proc`、`/sys`、`df`、`ip`、`hyprctl`/`wmctrl`、`pci.ids` | 完整 | 标准 procfs/sysfs；无需 root；窗口工具可选 |
+| Windows | PowerShell/CIM 固定脚本 + `Get-Process` | 已实现/交叉检查 | PowerShell 5.1+、CIM/WMI |
+| Android | `/proc`、`/sys`、`getprop`、`wm` | 可构建 | Termux/原生二进制；SELinux 限制 |
+| OpenHarmony | `/proc`、`/sys`、`param` | 可构建 | 部分设备限制 `/sys` |
+| macOS/BSD | 标准库 | 基础回退 | 仅平台信息 |
+
+### Linux 数据来源
+
+- CPU 拓扑/频率：`/sys/devices/system/cpu`、`/proc/stat`、`/proc/cpuinfo`。
+- 内存/NUMA：`/proc/meminfo`、`/sys/devices/system/node`。
+- 磁盘：`/sys/block`、`/proc/mounts`，容量用固定 `df -P -k`；普通 df 漏掉的 bind mount
+  会按挂载点再次查询。
+- PCI/USB/平台/ACPI：`/sys/bus/*/devices`；友好名称读取发行版 `pci.ids`/`usb.ids`。
+- 显示：`/sys/class/drm` 和 EDID。
+- 传感器/电源：`/sys/class/hwmon`、`/sys/class/thermal`、`/sys/class/power_supply`。
+- 网络：`/sys/class/net`、`/proc/net/route`、`ip -o -4 addr`、`/proc/net/fib_trie`（回退）、
+  `/proc/net/if_inet6`、`/proc/net/wireless`。
+- 应用：`/proc/<pid>/status|stat|cmdline`；窗口用 Hyprland `hyprctl clients -j` 或
+  X11 `wmctrl -lp`。窗口工具缺失时只显示进程。
+
+### 权限与限制
+
+- 普通运行不需要 root。SMART、DMI 序列号、部分风扇/电压可能需要额外权限；程序默认不调用
+  需要特权的接口。
+- 容器中的 DMI/`/sys` 可能来自宿主机；程序不会尝试逃逸命名空间。
+- 网络文件系统可能拖慢 `df`；程序只做固定只读调用，并可优雅降级。
+- 默认完整显示本机标识；`--strict` 才会遮蔽路径、用户名、命令、窗口标题等。
+- Windows 进程 CPU 是启动以来的平均值；窗口几何/类信息受 `Get-Process` 限制。
+- Android/OpenHarmony 的 `/sys` 和进程访问受 SELinux/沙箱限制；窗口枚举通常不可用。
+- 实际链接 Android/OpenHarmony 需要本地 NDK/SDK linker；仓库不提交机器相关路径。
+
+## English
+
 
 ## Summary
 
@@ -37,8 +75,8 @@
 - Network filesystems can make `df` slow; it uses fixed invocations and can be skipped when
   unavailable. Bind mounts omitted by a plain `df` are queried in one extra call.
 - Process names, PIDs, window titles and geometry depend on kernel permissions and the
-  compositor; `--strict` redacts command lines, user names and window titles. Window titles
-  are shown in standard mode because they are the primary way to choose a target.
+  compositor. Standard mode shows complete command lines, user names and window titles;
+  `--strict` redacts them.
 - Friendly PCI/USB names use the distribution databases:
   `/usr/share/hwdata/pci.ids`, `/usr/share/misc/pci.ids`, `/usr/share/pci.ids`;
   `/usr/share/hwdata/usb.ids`, `/usr/share/misc/usb.ids`, `/var/lib/usbutils/usb.ids`.
@@ -87,7 +125,8 @@ The binary embeds one fixed PowerShell script, encodes it as UTF-16LE/base64 and
 
 The snapshot is one JSON object, cached per report. The process has a 25-second timeout and
 does not use the shell. Names, versions and error codes are mapped in Rust; the same privacy
-policy applies (including masking the instance part of PnP device IDs).
+policy applies; standard mode keeps full PnP instance IDs, while `--strict` truncates the
+instance part.
 
 ### Requirements and limitations
 

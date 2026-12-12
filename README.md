@@ -15,7 +15,7 @@ my-info（命令为 `mi`）是一个跨平台的系统与硬件信息工具：�
 项目按 `mi` 规格实现：
 
 ```text
-默认命令(缩写或全拼) 主要参数(大写1或2个字母) 次要参数(小写1或2个字母) -次要参数
+命令(缩写或全拼) 主要参数(大写1或2个字母) 次要参数(小写1或2个字母) -次要参数
 mi ABCDEFG... abcdefg... -abcdefg...
 ```
 
@@ -28,10 +28,11 @@ mi ABCDEFG... abcdefg... -abcdefg...
 - **应用/进程/窗口**：`mi app` 查看进程与窗口；`--pid`、`--process`、`--window`、`--application` 精确选择；`--lock2` 锁定焦点并每 2 秒刷新。
 - **子项参数**：`mi cpu usage`、`mi display fps`、`mi device pci`、`mi problem warning` 等可组合，中英文别名均可。
 - **多窗口**：`mi ui --panel cpu --panel device` 可以打开多个固定面板窗口；每个窗口只刷新自己的数据。
-- **隐私优先**：默认遮蔽序列号、UUID、主机名、MAC 地址尾部；IP 地址仅严格模式下隐藏；`--reveal` 必须显式开启。
+- **完整信息优先**：默认显示完整主机名、MAC、序列号、UUID、IP、进程命令和窗口信息；`--strict` 才主动遮蔽，便于分享报告。
 - **低开销**：Linux 直接读取 `/proc` 与 `/sys`；单个静态二进制；没有异步运行时和常驻后台进程；只在 `serve`/`ui` 时监听端口。
 - **可移植**：Rust 标准库 + serde；已验证 Linux、Windows 交叉编译、Android 与 OpenHarmony 目标。
 - **双语与诊断**：输出标签、帮助、子项说明和仪表盘可显示中文/英文（`--lang` 或 `?lang=`）；`mi explain <code>` 给出问题原因和只读排查命令。
+- **完整输出**：文本表格不再用 `...` 截断列或行；挂载点、详情、摘要、设备、驱动和进程都完整显示。
 
 ## 平台支持
 
@@ -152,7 +153,8 @@ cargo build --release --locked --package my-info
 ### 第一次运行
 
 ```bash
-mi                 # 简短总览
+mi                 # 完整报告（全部信息域）
+mi summary         # 简短总览
 mi all             # 完整信息（终端）
 mi cpu j           # CPU，JSON
 mi problem         # 只列问题
@@ -180,7 +182,7 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 
 | 命令 | 缩写 | 作用 |
 | --- | --- | --- |
-| `summary` | `sum`, `overview` | 简短总览（默认命令） |
+| `summary` | `sum`, `overview` | 简短总览（显式；裸 `mi` 默认完整报告） |
 | `all` | `everything`, `full` | 所有信息域 |
 | `system` | `sys`, `os` | 操作系统、固件、主板、机箱 |
 | `cpu` | `proc` | 处理器型号、拓扑、频率、缓存 |
@@ -294,7 +296,7 @@ mi sensor temp fan           # 温度和风扇
 | `--sections <list>` | 按名称或字母选择信息域 |
 | `--privacy <mode>` | `standard` 或 `strict` |
 | `--color <mode>` | `auto`、`always`、`never` |
-| `--device-limit <n>` | 设备清单上限（1-5000） |
+| `--device-limit <n>` | 设备清单上限（1-100000） |
 | `--cpu-sample-ms <n>` | CPU 使用率采样窗口（0-2000） |
 | `--cache-ttl <ms>` | 服务端报告缓存 TTL（0-60000） |
 | `--rate-limit <n>` | 每 IP 每分钟请求数 |
@@ -316,8 +318,8 @@ mi sensor temp fan           # 温度和风扇
 | `--config <path>` | 指定配置文件 |
 | `--no-config` | 忽略配置文件 |
 | `--compact` | 紧凑 JSON |
-| `--strict` | 严格隐私 |
-| `--reveal` | 显示序列号等原始标识符 |
+| `--strict` | 严格隐私：主动遮蔽标识符、路径和窗口标题 |
+| `--reveal` | 兼容参数；默认已是完整值 |
 | `-n, --no-color` | 关闭 ANSI 颜色 |
 | `-q, --quiet` | 安静模式 |
 | `-v, --verbose` | 详细诊断 |
@@ -328,7 +330,8 @@ mi sensor temp fan           # 温度和风扇
 ### 示例
 
 ```bash
-mi                          # 简短总览
+mi                          # 完整报告（全部信息域）
+mi summary                  # 简短总览
 mi system                   # 系统与固件
 mi cpu dj                   # CPU 详细 + JSON
 mi all A -j                 # 完整 JSON
@@ -378,7 +381,7 @@ mi explain kernel.tainted
   "level": "normal",
   "sections": ["system", "cpu", "problem"],
   "system": {
-    "hostname": "h***",
+    "hostname": "workstation",
     "name": "Example Linux",
     "kernel": "6.x",
     "firmware": {"kind": "UEFI", "vendor": "Example"},
@@ -402,8 +405,8 @@ mi explain kernel.tainted
 }
 ```
 
-完整字段见 [docs/api.md](docs/api.md)。JSON 不受文本渲染的表格截断影响；设备清单上限由
-`--limit` 控制，默认 500。
+完整字段见 [docs/api.md](docs/api.md)。JSON 不受文本渲染的表格截断影响；设备/进程清单上限由
+`--limit` 控制，默认 100000（完整显示）。
 
 ## HTTP API 与仪表盘
 
@@ -442,21 +445,24 @@ mi ui --panel cpu --panel device
 
 | 值 | 默认 | `--strict` | `--reveal` |
 | --- | --- | --- | --- |
-| 序列号、UUID | 隐藏 | 隐藏 | 显示 |
-| MAC 地址 | 保留 OUI，尾部隐藏 | 隐藏 | 显示 |
-| 主机名 | 只留首字符 | 隐藏 | 显示 |
-| IP 地址 | 显示 | 隐藏 | 显示 |
-| 家目录路径 | 隐藏用户名 | 隐藏 | 显示 |
-| Windows PnP 实例路径 | 截断 | 截断 | 显示 |
-| 进程所属用户 | 掩码 | 掩码 | 显示 |
-| 进程命令 | 仅可执行名 | 掩码 | 完整参数 |
-| 窗口标题 | 显示（用户名/主机名/路径脱敏） | 掩码 | 显示 |
+| 序列号、UUID | 完整 | 隐藏 | 完整 |
+| MAC 地址 | 完整 | 隐藏 | 完整 |
+| 主机名 | 完整 | 隐藏 | 完整 |
+| IP 地址 | 完整 | 隐藏 | 完整 |
+| 家目录路径 | 完整 | 隐藏用户名 | 完整 |
+| Windows PnP 实例路径 | 完整 | 截断 | 完整 |
+| 进程所属用户 | 完整用户名 | 掩码 | 完整 |
+| 进程命令 | 完整参数 | 掩码 | 完整 |
+| 窗口标题 | 完整 | 掩码 | 完整 |
 
-- 默认遮蔽进程用户名和命令参数；标准模式显示窗口标题（选择目标所必需），`--strict` 会遮蔽标题。
-- 不收集邮箱、Wi-Fi SSID、域名、浏览器数据、剪贴板、按键或进程环境变量。
+- **默认完整显示**：本机系统、硬件、网络、进程和窗口信息不做遮蔽；这是“完全掌握权”的默认行为。
+- `--strict` 是分享/上传报告前的显式遮蔽开关；`--reveal` 保留用于兼容。
+- 不收集邮箱、Wi-Fi SSID、域名、浏览器历史、剪贴板、按键或进程环境变量。
+- 默认完整数据只保存在本机；`serve` 绑定非回环地址时必须使用 token，并建议放在 TLS 反向代理后。
 - 程序不发起任何出站网络请求，不上传遥测。
 - 运行时只调用固定、只读的本地辅助程序：Linux/Android/OpenHarmony 的 `df` 和 `ip`（IPv4 地址；`ip` 缺失时回退到 `/proc`），Linux 的 `hyprctl`/`wmctrl`（窗口枚举，可选），Android 的 `getprop`/`wm`，OpenHarmony 的 `param`，Windows 的 PowerShell（固定编码脚本）。不经过 shell，不拼接用户输入。
-- `--reveal` 会在 stderr 打印警告；报告中的 `privacy` 字段会变为 `revealed`。
+- 默认完整值已经可见；`--reveal` 仍会在 stderr 提示，并让报告中的 `privacy` 字段变为 `revealed`。
+- `--strict` 会遮蔽标识符、路径、进程命令和窗口标题，适合对外分享。
 - 发现安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 跨平台构建
@@ -539,7 +545,7 @@ CI 会在 Ubuntu 上运行格式检查、Clippy 和测试，在 Windows 上运�
 - Windows 需要 Windows PowerShell 5.1+ 与可用的 CIM/WMI；精简镜像可能缺少部分类。
 - Linux 的 SMART、NVMe 健康日志、部分风扇/电压需要 root 或额外工具，项目默认不调用需要特权的接口。
 - NVIDIA 显卡的显存占用/温度/利用率在不少系统上不通过 `/sys` 暴露，因此可能为空；绝不通过外部命令猜测。
-- 应用检查会读取进程所属用户名和窗口标题，但默认遮蔽用户名/命令参数；标准模式显示窗口标题，`--strict` 会遮蔽标题。
+- 应用检查默认完整显示进程用户名、完整命令和窗口标题；`--strict` 会主动遮蔽这些值。
 - 窗口枚举依赖 Hyprland 的 `hyprctl` 或 X11 的 `wmctrl`；都没有时只显示进程。
 - 子项过滤对文本/CSV/Markdown/HTML 是字段级；JSON 保持稳定字段集，只过滤行级列表并在 `items` 记录焦点。
 - 不采集 Wi-Fi SSID、域名、浏览器历史、剪贴板、键盘输入等敏感内容。

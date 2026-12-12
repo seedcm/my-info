@@ -1,3 +1,5 @@
+//! 中文：命令分发、报告输出、导出与 watch。
+//!
 //! Command dispatch and report output.
 
 use std::io::{IsTerminal, Write};

@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here.
 
+## 中文摘要
+
+- 新增 `app`/`W` 信息域：进程、窗口、应用实时查看，支持 `--pid`、`--process`、
+  `--window`、`--application` 和 `--lock`/`-lockN` 周期刷新。
+- 每个大类新增中英双子项，支持裸名称、`section.item`、中文别名、字段/表格/列/行过滤，
+  JSON 同步过滤行数据并记录 `items`。
+- CLI 输出、帮助、仪表盘全面中英双语：`--lang`、`MI_LANG`、`?lang=`。
+- 新增 `mi explain`、`mi problem -d` 排查表、问题 JSON `inspect[]` 和仪表盘排查提示。
+- 新增 `scripts/update.sh` 与 `docs/update.md`，覆盖在线 GitHub/Gitee、本地/离线更新、
+  安装、卸载和服务重启。
+- 默认完整显示本机主机名、MAC、序列号、UUID、IP、进程命令和窗口标题；`--strict` 才遮蔽。
+- 裸 `mi` 默认显示全部 14 个信息域（normal）；`mi summary` 保留简短概览。
+- 文本表格取消列截断和行数限制；挂载点、详情、摘要、设备、驱动、进程均完整显示。
+- SECURITY、命令/API/架构/平台/隐私文档、安装脚本、测试脚本和 systemd 示例补充中文说明；仪表盘默认中英双语。
+- 修复多网卡同网段 IPv4 归属、ACPI/平台设备上限、传感器无效极值、无线噪声哨兵、
+  bind mount 用量、驱动模块遗漏、quiet 空标题、过滤空表、healthz 限流、token 回显、
+  终端控制字符/Markdown/CSV 注入等问题。
+- 测试、Clippy、Windows/Android/OpenHarmony 交叉检查、冒烟和隐私扫描全部通过。
+
 ## Unreleased
 
 New capabilities:
@@ -48,7 +67,7 @@ Initial release.
   collector for other platforms.
 - Text, plain, JSON, CSV, Markdown and HTML output.
 - Read-only HTTP API, Prometheus metrics and a build-free multi-window dashboard.
-- Privacy default masks, strict mode and explicit reveal.
+- Privacy modes: complete standard values, explicit strict masking and compatibility reveal.
 - Token-protected non-loopback binds, Host/Origin validation, CORS, rate limiting and security
   headers.
 - Unit, integration and cross-target checks; CI, installer scripts and systemd unit example.

@@ -106,19 +106,6 @@ pub fn percent(part: u64, total: u64) -> Option<f32> {
     Some((part as f64 / total as f64 * 100.0) as f32)
 }
 
-/// Truncate a string to `max` characters, adding an ellipsis.
-pub fn truncate_chars(value: &str, max: usize) -> String {
-    if max == 0 {
-        return String::new();
-    }
-    if value.chars().count() <= max {
-        return value.to_string();
-    }
-    let mut truncated: String = value.chars().take(max.saturating_sub(1)).collect();
-    truncated.push('…');
-    truncated
-}
-
 /// Decode the octal escapes used by `/proc/mounts` (\040, \011, \012 and
 /// \134).
 pub fn unescape_mount(value: &str) -> String {
@@ -259,13 +246,6 @@ mod tests {
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"hello world"), "aGVsbG8gd29ybGQ=");
-    }
-
-    #[test]
-    fn truncates_by_characters() {
-        assert_eq!(truncate_chars("hello", 10), "hello");
-        assert_eq!(truncate_chars("hello", 4), "hel…");
-        assert_eq!(truncate_chars("你好世界", 3), "你好…");
     }
 
     #[test]

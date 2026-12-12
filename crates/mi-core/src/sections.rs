@@ -1,3 +1,5 @@
+//! 中文：信息域位集合、详细级别与参数映射。
+//!
 //! Information domains and detail levels.
 //!
 //! The CLI syntax follows the project specification:
@@ -40,7 +42,7 @@ impl Sections {
     pub const DATA: Self = Self(0x2fff);
     /// Every section.
     pub const ALL: Self = Self(0x3fff);
-    /// The curated set used by the default summary command.
+    /// The curated set used by the explicit `summary` command.
     pub const SUMMARY: Self = Self(0x193f);
 
     /// Build a set from raw bits. Unknown bits are ignored.

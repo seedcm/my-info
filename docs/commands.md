@@ -1,4 +1,164 @@
-# Command reference
+# Command reference / 命令参考
+
+## 中文说明
+
+### 语法
+
+```text
+mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
+```
+
+- `COMMAND`：命令全拼或缩写，例如 `system` / `sys`、`device` / `dev`；省略时为 `all`（完整报告）；`mi summary` 为简短概览。
+- `MAIN`：1 个或多个大写信息域字母，如 `SCM`、`A`；覆盖命令默认信息域。
+- `items`：子项名称，如 `mi cpu usage`、`mi app window`；重名时用 `cpu.usage`，
+  也可用 `--item` 显式指定。中文别名有效，如 `mi cpu 使用率`。
+- `secondary`：小写行为/格式字母，如 `jd`、`bn`。
+- `-flags`：短选项/长选项，如 `-j`、`-o report.json`、`--filter usb`。
+- 命令后可直接写域名，如 `mi watch disk`；也支持大写 `mi watch D`。
+- 单条命令后加 `--help` 或 `?`，显示解析后的完整组合帮助。
+- `--` 结束选项解析；其余无法识别的 token 报用法错误。
+
+### 命令
+
+| 命令 | 缩写 | 作用 |
+| --- | --- | --- |
+| `summary` | `sum`, `overview` | 简短概览（显式；裸 `mi` 默认完整报告） |
+| `all` | `everything`, `full` | 所有信息域 |
+| `system` | `sys`, `os` | 操作系统、固件、主板、机箱、时区 |
+| `cpu` | `proc` | 处理器型号、拓扑、频率、缓存、特性 |
+| `memory` | `mem`, `ram` | 内存、交换空间、内存条、NUMA |
+| `gpu` | `graphics`, `video` | 显卡、驱动、显存、温度、利用率 |
+| `disk` | `storage`, `drive` | 块设备、分区、挂载、容量 |
+| `network` | `net`, `nic` | 网卡、地址、流量、无线信号 |
+| `display` | `screen`, `monitor` | 显示器、接口、EDID、分辨率、刷新率 |
+| `sensor` | `temp`, `thermal` | 温度、风扇、电压、电流、功率 |
+| `battery` | `bat` | 交流电源、电池、健康度 |
+| `device` | `dev`, `hw` | PCI/USB/平台/ACPI 设备（含未绑定） |
+| `driver` | `drv` | 已加载模块与已绑定驱动 |
+| `app` | `process`, `ps`, `task` | 进程、窗口、应用实时信息 |
+| `problem` | `prob`, `prb`, `issue` | 无驱动、未知、故障、过热等问题 |
+| `health` | `hlt`, `check` | 健康汇总与检查项 |
+| `explain` | `why`, `inspect`, `diagnose` | 解释问题代码/子项并给出排查命令 |
+| `serve` | `srv` | JSON API 与仪表盘服务 |
+| `ui` | `win`, `window` | 打开一个或多个仪表盘窗口 |
+| `watch` | `mon` | 终端周期刷新 |
+| `export` | `exp` | 导出报告文件 |
+| `caps` | `features` | 当前平台能力和信息域 |
+| `config` | `cfg` | 查看或初始化配置 |
+| `version` | `ver` | 版本 |
+| `help` | `h`, `?` | 帮助 |
+| `selftest` | `test` | 内部自检 |
+| `license` | `lic` | MIT 许可证 |
+
+### 信息域字母
+
+| 字母 | 信息域 | 内容 |
+| --- | --- | --- |
+| `A` | all | 全部 14 个信息域 |
+| `S` | system | 系统、固件、主板、机箱、时区 |
+| `C` | cpu | 型号、核心、频率、缓存、特性 |
+| `M` | memory | 内存、交换、内存条、NUMA |
+| `G` | gpu | 显卡、驱动、显存、温度、利用率 |
+| `D` | disk | 块设备、挂载、容量 |
+| `N` | network | 接口、地址、计数、无线 |
+| `V` | display | 接口、EDID、模式、刷新率 |
+| `T` | sensor | hwmon 和 thermal 读数 |
+| `B` | battery | 电源与电池 |
+| `E` | device | PCI、USB、平台、ACPI |
+| `R` | driver | 已加载模块和已绑定驱动 |
+| `W` | app | 进程、窗口、应用 |
+| `P` | problem | 问题与严重级别 |
+| `H` | health | 汇总检查 |
+
+### 小写行为参数
+
+| 参数 | 作用 | 冲突 |
+| --- | --- | --- |
+| `j` | JSON | 其他格式 |
+| `c` | CSV | 其他格式 |
+| `m` | Markdown | 其他格式 |
+| `h` | HTML | 其他格式 |
+| `t` | 文本表格 | 其他格式 |
+| `p` | 纯文本 | 其他格式 |
+| `b` | 简略 | `d`、`a` |
+| `d` | 详细 | `b`、`a` |
+| `a` | 全部细节 | `b`、`d` |
+| `n` | 无颜色 | 无 |
+| `q` | 安静（隐藏标题/备注） | 无 |
+| `v` | 诊断耗时 | 无 |
+| `w` | 周期刷新 | 服务/配置/帮助 |
+| `s` | 严格隐私（主动遮蔽） | `--reveal` |
+| `r` | 显示原始值（兼容） | `--strict` |
+
+### 子项、目标与锁定
+
+```bash
+mi cpu usage
+mi cpu usage freq
+mi display fps
+mi sensor temp fan
+mi battery health
+mi device pci
+mi problem warning
+mi app --process firefox cpu -lock2
+mi app --window YouTube --item app.window -lock1
+```
+
+- `--item <名称>` / `-I <名称>`：可重复，支持 `section.item` 和中文别名。
+- `--pid`、`--process`、`--window`、`--application`：应用目标，多个条件取并集。
+- `--lock`、`-lock2`、`-lock=2`、`-k2`：锁定焦点并隐含 `--watch`；需要交互式终端，
+  只支持 text/plain，不能写文件或用于服务命令。
+- 子项对文本/CSV/Markdown/HTML 做字段/表格/列/行过滤；JSON 保持稳定字段集，
+  同步过滤行级数据并在 `items` 记录焦点。
+
+### 常用选项
+
+| 选项 | 说明 |
+| --- | --- |
+| `--format <name>` | text、plain、json、csv、markdown、html |
+| `--level <name>` | brief、normal、detail、all |
+| `--sections <list>` | 按名称或字母选择信息域 |
+| `--item, -I <name>` | 选择子项 |
+| `--pid/--process/--window/--application` | 应用目标 |
+| `--lock[=N]`, `-lockN` | 锁定并每 N 秒刷新 |
+| `--lang <auto/en/zh/both>` | 输出语言；帮助始终双语 |
+| `--strict` / `--reveal` | 主动遮蔽 / 兼容完整值 |
+| `--filter` | 过滤设备/驱动/问题/进程/窗口行 |
+| `-L, --limit` | 设备/进程清单上限（1-100000，默认 100000） |
+| `--cpu-sample-ms` | CPU/进程采样窗口（0-2000） |
+| `-o, --output` | 写文件，按扩展名推断格式 |
+| `-i, --refresh` | 刷新间隔，0 关闭 UI 自动刷新 |
+| `--compact` | 紧凑 JSON |
+| `--color` | auto/always/never |
+| `--no-color`, `--quiet`, `--verbose` | 颜色/标题/诊断控制 |
+
+### 退出码与配置
+
+- 0：成功；1：运行时错误（绑定、I/O、配置损坏）；2：用法错误。
+- 配置优先级：`--config` > `MI_CONFIG` > `$XDG_CONFIG_HOME/my-info/config.json` >
+  `$HOME/.config/my-info/config.json`（Windows 为 `%APPDATA%\my-info\config.json`）。
+- 配置优先级：CLI > 环境变量 > 配置文件 > 内置默认值；配置文件不保存 token。
+- 环境变量：`MI_CONFIG`、`MI_FORMAT`、`MI_LEVEL`、`MI_COLOR`、`MI_LANG`、
+  `MI_PRIVACY`、`MI_REFRESH_SECONDS`、`MI_CPU_SAMPLE_MS`、`MI_DEVICE_LIMIT`、
+  `MI_PORT`、`MI_BIND`、`MI_ALLOW_ORIGIN`、`MI_CACHE_TTL_MS`、`MI_RATE_LIMIT`、
+  `MI_API_TOKEN`、`NO_COLOR`、`COLUMNS`。
+
+### 示例
+
+```bash
+mi
+mi summary
+mi all
+mi cpu usage --lang both
+mi app --process firefox cpu -lock2
+mi display fps -lock2
+mi problem -d
+mi explain pci.no_driver
+mi cpu usage --help
+mi serve -p 8787 --open
+mi ui --panel app --panel device
+mi export -o report.json
+```
 
 ## Grammar
 
@@ -26,9 +186,9 @@ The parser follows this order:
 
 If no command is given:
 
-- with no MAIN: the command is `summary` and detail defaults to `brief`;
+- with no MAIN: the command is `all` and detail defaults to `normal` (complete report);
 - with MAIN: the command is `all` and only the selected domains are collected;
-- explicit detail (`d`/`a`/`--level`) overrides the summary's brief default.
+- `mi summary` is the explicit brief overview; `d`/`a`/`--level` overrides detail.
 
 MAIN overrides the command's default sections. For example `mi cpu S` selects only the
 system section, and `mi all SCM` selects system, CPU and memory. `--sections` takes
@@ -131,7 +291,7 @@ precedence over MAIN.
 | --- | --- |
 | `--sections <list>` | comma-separated names or letters; overrides MAIN |
 | `-f, --filter <text>` | case-insensitive filter for device/driver/problem/process/window tables |
-| `-L, --limit <n>` | inventory device/process cap (1-5000; default 500) |
+| `-L, --limit <n>` | inventory device/process cap (1-100000; default 100000) |
 | `--device-limit <n>` | same as `--limit` |
 | `--cpu-sample-ms <0-2000>` | CPU/process utilisation sample window; `0` disables sampling |
 | `--item, -I <name>` | focus a sub-item; repeatable and composable (`cpu.usage`) |

@@ -1,4 +1,5 @@
 //! Linux/Android/OpenHarmony process and window inspection.
+//! 中文：进程、窗口与应用的实时信息采集；目标过滤；窗口工具缺失时只采集进程。
 //!
 //! Process data comes from /proc. Window data is optional: Hyprland's
 //! `hyprctl clients -j` is used when available, with `wmctrl -lp` as an X11
@@ -19,8 +20,6 @@ use super::Collector;
 use super::inventory;
 
 const USER_HZ: f64 = 100.0;
-const DEFAULT_PROCESS_LIMIT: usize = 20;
-const MAX_TARGET_PROCESSES: usize = 100;
 const WINDOW_LIMIT: usize = 50;
 
 pub struct AppCollector;
@@ -47,14 +46,9 @@ impl Collector for AppCollector {
                     .then_with(|| right.memory_bytes.cmp(&left.memory_bytes))
                     .then_with(|| left.pid.cmp(&right.pid))
             });
-            let limit = if ctx.device_limit >= 500 {
-                DEFAULT_PROCESS_LIMIT
-            } else {
-                ctx.device_limit.clamp(1, 200)
-            };
-            processes.truncate(limit);
+            processes.truncate(ctx.device_limit);
         } else {
-            processes.truncate(MAX_TARGET_PROCESSES);
+            processes.truncate(ctx.device_limit);
             if processes.is_empty() && windows.is_empty() {
                 report.note(format!(
                     "no process or window matched the target filters ({})",
@@ -271,7 +265,7 @@ fn read_process(ctx: &Context, pid: u32) -> Option<RawProcess> {
     let stat = ctx.read(&format!("{base}/stat"))?;
     let (utime, stime, starttime) = parse_stat(&stat)?;
     let name = field(&status, "Name:").unwrap_or_else(|| pid.to_string());
-    let command = read_command(ctx, pid, &name);
+    let command = read_command(ctx, pid);
     let mut process = RawProcess {
         pid,
         name: name.clone(),
@@ -295,7 +289,7 @@ fn read_process(ctx: &Context, pid: u32) -> Option<RawProcess> {
     Some(process)
 }
 
-fn read_command(ctx: &Context, pid: u32, fallback: &str) -> Option<String> {
+fn read_command(ctx: &Context, pid: u32) -> Option<String> {
     let bytes = std::fs::read(ctx.path(&format!("/proc/{pid}/cmdline"))).ok()?;
     if bytes.is_empty() {
         return None;
@@ -306,34 +300,11 @@ fn read_command(ctx: &Context, pid: u32, fallback: &str) -> Option<String> {
         .map(|part| String::from_utf8_lossy(part).into_owned())
         .collect();
     let full = parts.join(" ");
-    if ctx.privacy.reveal {
-        Some(ctx.privacy.path(full))
-    } else if ctx.privacy.mode == crate::privacy::PrivacyMode::Strict {
+    if ctx.privacy.mode == crate::privacy::PrivacyMode::Strict && !ctx.privacy.reveal {
         Some("<redacted>".to_string())
     } else {
-        let executable = parts.first()?;
-        Some(format!("{} …", command_label(executable, fallback)))
+        Some(ctx.privacy.path(full))
     }
-}
-
-/// Some launchers put the complete command in argv[0]. Keep only a short
-/// executable basename so standard mode cannot accidentally print arguments.
-fn command_label(executable: &str, fallback: &str) -> String {
-    let label = executable_label(executable);
-    if label.is_empty() || label.starts_with('?') || label.starts_with('-') || label.contains('=') {
-        fallback.to_string()
-    } else {
-        label
-    }
-}
-
-fn executable_label(executable: &str) -> String {
-    let base = std::path::Path::new(executable)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(executable);
-    let first = base.split_whitespace().next().unwrap_or(base);
-    util::truncate_chars(first, 80)
 }
 
 fn parse_stat(text: &str) -> Option<(u64, u64, u64)> {
@@ -369,7 +340,7 @@ fn read_boot_epoch(ctx: &Context) -> Option<u64> {
 }
 
 fn privacy_user(ctx: &Context, uid: u32) -> String {
-    if !ctx.privacy.reveal {
+    if !ctx.privacy.reveal && ctx.privacy.mode == crate::privacy::PrivacyMode::Strict {
         return "<redacted>".to_string();
     }
     let passwd = ctx.cached("linux.passwd", || {
@@ -577,13 +548,6 @@ mod tests {
         assert_eq!(utime, 11);
         assert_eq!(stime, 12);
         assert_eq!(start, 19);
-    }
-
-    #[test]
-    fn strips_arguments_embedded_in_argv0() {
-        assert_eq!(executable_label("chromium --no-sandbox --foo"), "chromium");
-        assert_eq!(executable_label("/opt/My App/bin"), "bin");
-        assert_eq!(command_label("?panel=app", "chromium"), "chromium");
     }
 
     #[test]

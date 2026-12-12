@@ -53,7 +53,7 @@ pub fn context(args: &Args) -> Result<String> {
     if args.command == Command::Explain {
         return explain(args.topic.as_deref().unwrap_or(""));
     }
-    if args.command == Command::Summary
+    if !args.explicit_command
         && args.items.is_empty()
         && args.targets.is_empty()
         && args.topic.is_none()
@@ -478,7 +478,8 @@ fn general() -> String {
     }
 
     output.push_str("\nExamples / 示例:\n");
-    output.push_str("  mi                              # 概览 / overview\n");
+    output.push_str("  mi                              # 完整报告 / complete report\n");
+    output.push_str("  mi summary                      # 简短概览 / short overview\n");
     output.push_str("  mi cpu usage --lang both        # 双语使用率 / bilingual usage\n");
     output.push_str("  mi app --process firefox cpu -lock2  # 每 2 秒刷新进程 CPU\n");
     output.push_str("  mi app --window YouTube --item app.window -lock1\n");
@@ -487,7 +488,7 @@ fn general() -> String {
     output.push_str("  mi explain pci.no_driver        # 具体问题排查命令\n");
     output.push_str("  mi cpu usage --help             # 组合帮助\n");
     output.push_str("  mi export -o report.json        # 导出 JSON\n\n");
-    output.push_str("Privacy / 隐私: serials, UUIDs, hostnames and MAC tails are masked by default.\n默认遮蔽序列号、UUID、主机名和 MAC 尾部。\n");
+    output.push_str("Privacy / 隐私: complete values are shown by default; --strict masks identifiers.\n默认完整显示本机信息；--strict 才主动遮蔽标识符。\n");
     output.push_str("Install, uninstall and update: see README / 安装、卸载与更新见 README。\n");
     output
 }
@@ -562,8 +563,8 @@ fn option_rows() -> Vec<(&'static str, &'static str, &'static str)> {
         ("--color <mode>", "auto/always/never", "auto, always, never"),
         (
             "--device-limit <n>",
-            "设备清单上限 1-5000",
-            "inventory device cap 1-5000",
+            "设备清单上限 1-100000",
+            "inventory device cap 1-100000",
         ),
         (
             "--cpu-sample-ms <n>",

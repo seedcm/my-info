@@ -5,15 +5,15 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT"
 
 if ! command -v cargo >/dev/null 2>&1; then
-    echo "cargo is required" >&2
+    echo "cargo is required / 需要 cargo" >&2
     exit 1
 fi
 if ! command -v python3 >/dev/null 2>&1; then
-    echo "python3 is required for JSON validation" >&2
+    echo "python3 is required for JSON validation / JSON 校验需要 python3" >&2
     exit 1
 fi
 
-echo "Building ..."
+echo "Building ... / 正在构建..."
 cargo build --quiet --package my-info
 BIN="$ROOT/target/debug/mi"
 
@@ -28,7 +28,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Checking report JSON ..."
+echo "Checking report JSON ... / 正在检查报告 JSON..."
 "$BIN" -j --no-config > "$TMP/report.json"
 python3 -m json.tool < "$TMP/report.json" >/dev/null
 python3 - "$TMP/report.json" <<'PY'
@@ -41,7 +41,7 @@ assert report["platform"]["family"], "no platform family"
 print("  report:", len(report["sections"]), "sections,", len(json.dumps(report)), "bytes")
 PY
 
-echo "Starting server on an ephemeral port ..."
+echo "Starting server on an ephemeral port ... / 正在随机端口启动服务..."
 "$BIN" serve -p 0 --quiet > "$TMP/server.log" 2>&1 &
 PID=$!
 URL=""
@@ -53,7 +53,7 @@ for _ in $(seq 1 100); do
     sleep 0.1
 done
 if [ -z "$URL" ]; then
-    echo "server did not start:" >&2
+    echo "server did not start / 服务未能启动:" >&2
     cat "$TMP/server.log" >&2
     exit 1
 fi
@@ -73,4 +73,4 @@ assert report["cpu"]["logical_cores"] >= 1
 print("  api: cpu JSON ok")
 PY
 
-echo "Smoke test passed."
+echo "Smoke test passed. / 冒烟测试通过。"

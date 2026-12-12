@@ -1,21 +1,23 @@
+//! 中文：隐私策略；默认完整显示本机信息，`--strict` 主动遮蔽。
+//!
 //! Privacy and redaction.
 //!
-//! The default policy hides values that identify a person, a specific device
-//! or an installation. Hardware model names, driver names and health data are
-//! kept because they are the point of the tool.
+//! The default policy shows complete local system and hardware values.
+//! `--strict` is the explicit opt-in for sharing or recording a report; it
+//! masks identifiers and paths. `--reveal` is kept for compatibility.
 //!
 //! | Value | standard | strict | `--reveal` |
 //! | --- | --- | --- | --- |
-//! | Serial numbers, UUIDs | hidden | hidden | shown |
-//! | MAC address | OUI only | hidden | shown |
-//! | Hostname | first character | hidden | shown |
+//! | Serial numbers, UUIDs | shown | hidden | shown |
+//! | MAC address | shown | hidden | shown |
+//! | Hostname | shown | hidden | shown |
 //! | IP address | shown | hidden | shown |
-//! | Home directory in paths | hidden | hidden | shown |
+//! | Home directory in paths | shown | masked | shown |
 
 /// Redaction policy strength.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum PrivacyMode {
-    /// Hide identifiers but keep network and path context.
+    /// Show complete local values (default).
     #[default]
     Standard,
     /// Hide identifiers, addresses and hostnames.
@@ -43,7 +45,7 @@ impl PrivacyMode {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Privacy {
     pub mode: PrivacyMode,
-    /// Explicitly show raw identifiers. Requires an opt-in on the command line.
+    /// Compatibility flag: values are already complete in standard mode.
     pub reveal: bool,
 }
 
@@ -82,7 +84,7 @@ impl Privacy {
         if value.is_empty() {
             return String::new();
         }
-        if self.reveal {
+        if self.reveal || self.mode == PrivacyMode::Standard {
             value.to_string()
         } else {
             "<redacted>".to_string()
@@ -94,47 +96,30 @@ impl Privacy {
         self.serial(value)
     }
 
-    /// MAC addresses: keep the vendor prefix in standard mode.
+    /// MAC addresses are shown in full in standard mode.
     pub fn mac(&self, value: impl AsRef<str>) -> String {
         let value = value.as_ref().trim();
         if value.is_empty() {
             return String::new();
         }
-        if self.reveal {
-            return value.to_string();
-        }
-        if self.mode == PrivacyMode::Strict {
-            return "<redacted>".to_string();
-        }
-        let separator = if value.contains('-') { '-' } else { ':' };
-        let octets: Vec<&str> = value.split([':', '-']).collect();
-        if octets.len() == 6 && octets.iter().all(|octet| octet.len() == 2) {
-            format!(
-                "{}{sep}{}{sep}{}{sep}**{sep}**{sep}**",
-                octets[0],
-                octets[1],
-                octets[2],
-                sep = separator
-            )
+        if self.reveal || self.mode == PrivacyMode::Standard {
+            value.to_string()
         } else {
             "<redacted>".to_string()
         }
     }
 
-    /// Hostnames: show only the first character in standard mode.
+    /// Hostnames are shown in full in standard mode.
     pub fn hostname(&self, value: impl AsRef<str>) -> String {
         let value = value.as_ref().trim();
         if value.is_empty() {
             return String::new();
         }
-        if self.reveal {
-            return value.to_string();
+        if self.reveal || self.mode == PrivacyMode::Standard {
+            value.to_string()
+        } else {
+            "<redacted>".to_string()
         }
-        if self.mode == PrivacyMode::Strict {
-            return "<redacted>".to_string();
-        }
-        let first = value.chars().next().unwrap_or('*');
-        format!("{first}***")
     }
 
     /// IP addresses are kept in standard mode and hidden in strict mode.
@@ -153,45 +138,23 @@ impl Privacy {
     /// Mask the user-name component of home directories and Windows profiles.
     pub fn path(&self, value: impl AsRef<str>) -> String {
         let value = value.as_ref();
-        if value.is_empty() || self.reveal {
+        if value.is_empty() || self.reveal || self.mode == PrivacyMode::Standard {
             return value.to_string();
         }
         redact_home_path(value)
     }
 
-    /// Window titles can contain a project path, user name or host name. In
-    /// standard mode keep the title useful while masking those tokens; strict
-    /// mode removes the whole title and reveal mode keeps it.
+    /// Window titles are complete in standard mode; strict mode removes them.
     pub fn title(&self, value: impl AsRef<str>) -> String {
         let value = value.as_ref().trim();
         if value.is_empty() {
             return String::new();
         }
-        if self.reveal {
-            return value.to_string();
+        if self.reveal || self.mode == PrivacyMode::Standard {
+            value.to_string()
+        } else {
+            "<redacted>".to_string()
         }
-        if self.mode == PrivacyMode::Strict {
-            return "<redacted>".to_string();
-        }
-        let mut output = self.path(value);
-        for token in [
-            std::env::var("USER").ok(),
-            std::env::var("LOGNAME").ok(),
-            std::env::var("USERNAME").ok(),
-            std::env::var("COMPUTERNAME").ok(),
-            std::env::var("HOSTNAME").ok(),
-            std::fs::read_to_string("/etc/hostname")
-                .ok()
-                .map(|value| value.trim().to_string()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if token.chars().count() >= 3 {
-                output = output.replace(&token, "<redacted>");
-            }
-        }
-        output
     }
 
     /// Free text that may contain an SSID, domain or user name.
@@ -211,7 +174,7 @@ impl Privacy {
     /// segment. Keep the bus and the hardware ID, drop the instance path.
     pub fn device_id(&self, value: impl AsRef<str>) -> String {
         let value = value.as_ref().trim();
-        if value.is_empty() || self.reveal {
+        if value.is_empty() || self.reveal || self.mode == PrivacyMode::Standard {
             return value.to_string();
         }
         let mut parts = value.split('\\');
@@ -257,39 +220,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn standard_hides_identifiers() {
+    fn standard_shows_complete_values() {
         let privacy = Privacy::standard();
-        assert_eq!(privacy.serial("SN123456"), "<redacted>");
-        assert_eq!(privacy.mac("aa:bb:cc:dd:ee:ff"), "aa:bb:cc:**:**:**");
-        assert_eq!(privacy.mac("AA-BB-CC-DD-EE-FF"), "AA-BB-CC-**-**-**");
-        assert_eq!(privacy.hostname("workstation"), "w***");
-        assert!(
-            privacy
-                .title("/home/workstation/project")
-                .contains("<redacted>")
+        assert_eq!(privacy.serial("SN123456"), "SN123456");
+        assert_eq!(privacy.mac("aa:bb:cc:dd:ee:ff"), "aa:bb:cc:dd:ee:ff");
+        assert_eq!(privacy.mac("AA-BB-CC-DD-EE-FF"), "AA-BB-CC-DD-EE-FF");
+        assert_eq!(privacy.hostname("workstation"), "workstation");
+        assert_eq!(
+            privacy.title("/home/workstation/project"),
+            "/home/workstation/project"
         );
         assert_eq!(privacy.ip("192.0.2.10"), "192.0.2.10");
-        assert_eq!(
-            privacy.path("/home/alice/projects"),
-            "/home/<redacted>/projects"
-        );
+        assert_eq!(privacy.path("/home/alice/projects"), "/home/alice/projects");
         assert_eq!(
             privacy.path("C:\\Users\\alice\\Desktop"),
-            "C:\\Users\\<redacted>\\Desktop"
+            "C:\\Users\\alice\\Desktop"
         );
         assert_eq!(
             privacy.device_id("USB\\VID_1234&PID_5678\\SERIAL123"),
-            "USB\\VID_1234&PID_5678\\<redacted>"
+            "USB\\VID_1234&PID_5678\\SERIAL123"
         );
         assert_eq!(
             privacy.device_id("PCI\\VEN_8086&DEV_1234&SUBSYS_00000000&REV_01\\3&11583659&0&10"),
-            "PCI\\VEN_8086&DEV_1234&SUBSYS_00000000&REV_01\\<redacted>"
+            "PCI\\VEN_8086&DEV_1234&SUBSYS_00000000&REV_01\\3&11583659&0&10"
         );
     }
 
     #[test]
     fn strict_hides_context() {
         let privacy = Privacy::strict();
+        assert_eq!(privacy.serial("SN123456"), "<redacted>");
         assert_eq!(privacy.mac("aa:bb:cc:dd:ee:ff"), "<redacted>");
         assert_eq!(privacy.hostname("workstation"), "<redacted>");
         assert_eq!(privacy.ip("192.0.2.10"), "<redacted>");

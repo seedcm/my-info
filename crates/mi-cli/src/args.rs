@@ -1,3 +1,5 @@
+//! 中文：命令行语法解析、子项/目标/lock。
+//!
 //! Command-line grammar.
 //!
 //! ```text
@@ -200,7 +202,7 @@ impl Command {
 
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Summary => "short overview of the most useful sections (default)",
+            Self::Summary => "short overview of the most useful sections (explicit)",
             Self::All => "all available information",
             Self::System => "operating system, firmware and board",
             Self::Cpu => "processor model, topology and frequencies",
@@ -267,6 +269,7 @@ impl Command {
 #[derive(Debug, Clone)]
 pub struct Args {
     pub command: Command,
+    pub explicit_command: bool,
     pub sections: Sections,
     pub level: Option<Level>,
     pub format: Option<Format>,
@@ -316,6 +319,7 @@ impl Default for Args {
     fn default() -> Self {
         Self {
             command: Command::Summary,
+            explicit_command: false,
             sections: Sections::ALL,
             level: None,
             format: None,
@@ -407,6 +411,7 @@ impl Args {
             if command.is_none() {
                 if let Some(parsed) = Command::from_name(&token) {
                     command = Some(parsed);
+                    args.explicit_command = true;
                     index += 1;
                     continue;
                 }
@@ -481,11 +486,9 @@ impl Args {
             return Err(AppError::usage(format!("unknown argument '{token}'")));
         }
 
-        let command = command.unwrap_or(if main_seen {
-            Command::All
-        } else {
-            Command::Summary
-        });
+        // Completeness is the default: a bare `mi` shows every section.
+        // `mi summary` remains the explicit short overview.
+        let command = command.unwrap_or(Command::All);
         let mut selected_sections = selection.sections.unwrap_or_else(|| {
             if main_seen {
                 main_sections
@@ -726,7 +729,7 @@ fn apply_long(
         "window-size" => args.window_size = Some(parse_window_size(&value("window-size")?)?),
         "open" => args.open = Some(true),
         "no-open" => args.open = Some(false),
-        "title" => args.title = Some(truncate(value("title")?, 80)),
+        "title" => args.title = Some(value("title")?),
         "config" => args.config_path = Some(PathBuf::from(value("config")?)),
         "no-config" => args.no_config = true,
         "init" => args.init = true,
@@ -939,14 +942,6 @@ fn parse_window_size(value: &str) -> Result<(u32, u32)> {
     Ok((width, height))
 }
 
-fn truncate(value: String, max: usize) -> String {
-    if value.chars().count() <= max {
-        value
-    } else {
-        value.chars().take(max).collect()
-    }
-}
-
 fn validate(args: &Args) -> Result<()> {
     if args.lock && args.refresh == Some(0) {
         return Err(AppError::usage("--lock interval must be at least 1 second"));
@@ -1024,8 +1019,16 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_summary() {
+    fn defaults_to_complete_report() {
         let args = parse(&[]).unwrap();
+        assert_eq!(args.command, Command::All);
+        assert_eq!(args.sections, Sections::ALL);
+        assert_eq!(args.level, None);
+    }
+
+    #[test]
+    fn explicit_summary_stays_brief() {
+        let args = parse(&["summary"]).unwrap();
         assert_eq!(args.command, Command::Summary);
         assert_eq!(args.sections, Sections::SUMMARY);
         assert_eq!(args.level, Some(Level::Brief));

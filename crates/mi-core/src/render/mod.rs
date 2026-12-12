@@ -1,3 +1,5 @@
+//! 中文：把同一份 Report 渲染为 text/JSON/CSV/Markdown/HTML。
+//!
 //! Render a report as text, JSON, CSV, Markdown or HTML.
 
 use crate::error::Result;

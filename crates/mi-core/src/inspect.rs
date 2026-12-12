@@ -1,4 +1,5 @@
 //! Target selection for the application/process/window inspector.
+//! 中文：PID、进程名、窗口标题、应用名目标过滤；多个条件取并集。
 //!
 //! 目标选择同时支持 PID、进程名、应用名和窗口标题。所有匹配条件取并集，
 //! 这样用户可以只给一个条件，也可以组合多个条件做精确调试。

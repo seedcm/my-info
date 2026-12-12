@@ -1,4 +1,58 @@
-# Architecture
+# Architecture / 架构
+
+## 中文说明
+
+my-info 是本地、只读、单二进制的系统与硬件采集工具，目标：
+
+- Linux、Windows、Android、OpenHarmony 使用同一套命令/JSON/API；
+- 低开销、无异步运行时、无常驻后台进程；
+- CLI、JSON、HTTP API 共享同一个 `Report`；
+- 默认完整显示本机信息，`--strict` 主动遮蔽；
+- 不使用 shell、不执行用户输入、不发起出站网络请求。
+
+### 工作区
+
+```text
+crates/mi-core/      数据模型、采集引擎、渲染
+  model.rs           Report 结构（schema v1）
+  engine.rs          请求编排、行级子项过滤、排序
+  sections.rs        信息域位集合与详细级别
+  items.rs           中英双子项注册表与聚焦选择
+  lang.rs            auto/en/zh/both 标签翻译
+  diagnostics.rs     问题代码排查指南
+  context.rs         单次报告缓存、目标选择与 fixture 根目录
+  collectors/        Linux / Windows / fallback 采集器
+  render/            text / JSON / CSV / Markdown / HTML
+crates/mi-cli/       二进制、参数、配置、帮助、HTTP 服务
+  args.rs            语法、子项、目标、lock
+  help.rs            双语/组合帮助与 explain
+  server.rs          HTTP/1.1 API 与静态 UI
+docs/                命令、API、架构、平台、隐私、更新文档
+scripts/             冒烟、隐私扫描、更新脚本
+packaging/systemd/   systemd 用户服务示例
+```
+
+### 数据流
+
+1. `args.rs` 解析命令、信息域、子项、目标、格式、级别和选项。
+2. `config.rs` 合并 CLI > 环境变量 > 配置文件 > 默认值。
+3. `engine.rs` 创建 `Context`，注册表按平台选择采集器。
+4. 采集器读取 `/proc`/`/sys`、固定 PowerShell/CIM 或回退数据，写入 `Report`。
+5. 引擎填充诊断命令、应用行级子项过滤并排序。
+6. `render/` 生成文本/JSON/CSV/Markdown/HTML；`server/` 复用同一报告。
+7. 文本渲染器不做列截断/行截断，完整显示；UI 用浏览器滚动展示完整表格。
+
+### 关键设计
+
+- `#![forbid(unsafe_code)]`；运行时依赖仅 serde、serde_json、getrandom。
+- `Collector` 只暴露 `id`、`sections`、`collect`；panic 被隔离成报告 note。
+- `Context` 缓存 PCI/USB/挂载/df/进程等重复读取。
+- 网络地址优先 `ip -o -4 addr`，缺失时回退 fib_trie；df 对 bind mount 补查。
+- 子项在视图层做字段/表格/列/行过滤，在 JSON 层同步过滤行级列表。
+- 隐私标准模式完整显示，严格模式主动遮蔽；所有输出共享策略。
+- 测试覆盖解析器、应用/窗口、子项、语言、诊断、隐私、HTTP 和渲染。
+
+## English
 
 ## Goals
 
@@ -176,12 +230,13 @@ editions and stripped images.
 `render::view` turns a `Report` into sections with key/value fields and tables. This keeps
 text, CSV, Markdown and HTML consistent and avoids each format re-implementing field rules.
 
-- Text adds colour, aligned columns and truncation for the terminal width.
+- Text adds colour and aligned columns; values are never truncated with `...` (long lines wrap in the terminal).
 - CSV is a tidy `section,table,item,column,value` stream.
 - Markdown and HTML are self-contained export formats.
 - JSON bypasses the view and serialises the model directly; `--compact` removes whitespace.
-- Detail levels trim rows and some verbose fields in text/CSV/Markdown/HTML; JSON is not
-  truncated by the renderer (the collector cap still applies).
+- Detail levels select fields and inventory depth, but the renderer does not truncate rows or
+  cells; JSON, text, CSV, Markdown and HTML all show complete values. `--limit` is the only
+  explicit inventory cap.
 
 ## CLI
 

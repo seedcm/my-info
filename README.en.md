@@ -30,10 +30,11 @@ mi ABCDEFG... abcdefg... -abcdefg...
 - **Apps, processes and windows**: `mi app` inspects them; `--pid`, `--process`, `--window` and `--application` select exact targets; `--lock2` pins the focus and refreshes every 2 seconds.
 - **Sub-items**: `mi cpu usage`, `mi display fps`, `mi device pci` and `mi problem warning` compose freely; Chinese and English aliases work.
 - **Multiple windows**: `mi ui --panel cpu --panel device` opens pinned dashboard windows; each refreshes only its own data.
-- **Privacy first**: serial numbers, UUIDs, hostnames and MAC tails are masked by default; `--strict` also hides IP addresses; `--reveal` is an explicit opt-in.
+- **Completeness first**: hostnames, MAC addresses, serial numbers, UUIDs, IP addresses, process commands and window titles are complete by default; `--strict` is the explicit opt-in for masking before sharing.
 - **Low overhead**: Linux reads `/proc` and `/sys` directly; a single static binary; no async runtime, no background daemon, no network I/O.
 - **Portable**: Rust standard library + serde; Linux, Windows, Android and OpenHarmony targets verified in CI.
 - **Bilingual and diagnostic**: output labels, help, sub-item descriptions and the dashboard can show Chinese/English (`--lang` or `?lang=`); `mi explain <code>` prints the cause and read-only inspection commands.
+- **Complete output**: text tables no longer truncate columns or rows with `...`; mounts, details, summaries, devices, drivers and processes are shown in full.
 
 ## Platform support
 
@@ -139,8 +140,9 @@ With Git Bash, `./scripts/update.sh` works as well.
 ### First run
 
 ```bash
-mi                 # short overview
-mi all             # full report in the terminal
+mi                 # complete report (all sections)
+mi summary         # short overview
+mi all             # complete report in the terminal
 mi cpu j           # CPU as JSON
 mi problem         # only problems
 mi app             # process/window overview
@@ -156,7 +158,7 @@ mi export -o report.json
 mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 ```
 
-- `COMMAND`: a name or abbreviation, such as `system` / `sys` or `device` / `dev`. The default is `summary`.
+- `COMMAND`: a name or abbreviation, such as `system` / `sys` or `device` / `dev`. A bare `mi` defaults to all sections; `mi summary` is the explicit short overview.
 - `MAIN`: one or more groups of uppercase letters selecting information domains, such as `SCM` or `A`. MAIN overrides the command's default sections.
 - `items`: sub-item names after a command, such as `mi cpu usage`, `mi display fps` or `mi app window`; `--item cpu.usage` is the qualified form.
 - `secondary`: one or more groups of lowercase letters controlling format, detail and behaviour, such as `jd` or `bn`.
@@ -167,7 +169,7 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 
 | Command | Aliases | Purpose |
 | --- | --- | --- |
-| `summary` | `sum`, `overview` | Short overview (default) |
+| `summary` | `sum`, `overview` | Short overview (explicit; bare `mi` is complete) |
 | `all` | `everything`, `full` | Every domain |
 | `system` | `sys`, `os` | OS, firmware, board, chassis |
 | `cpu` | `proc` | Processor, topology, frequencies, caches |
@@ -282,7 +284,7 @@ mi sensor temp fan           # temperature and fans
 | `--sections <list>` | Select sections by name or letter |
 | `--privacy <mode>` | `standard` or `strict` |
 | `--color <mode>` | `auto`, `always` or `never` |
-| `--device-limit <n>` | Inventory device cap (1-5000) |
+| `--device-limit <n>` | Inventory device cap (1-100000) |
 | `--cpu-sample-ms <n>` | CPU utilisation sample window (0-2000) |
 | `--cache-ttl <ms>` | Server report cache TTL (0-60000) |
 | `--rate-limit <n>` | Requests/minute/IP |
@@ -304,8 +306,8 @@ mi sensor temp fan           # temperature and fans
 | `--config <path>` | Alternate configuration file |
 | `--no-config` | Ignore the configuration file |
 | `--compact` | Compact JSON |
-| `--strict` | Strict privacy |
-| `--reveal` | Show raw identifiers |
+| `--strict` | Strict privacy: mask identifiers, paths and window titles |
+| `--reveal` | Compatibility switch; values are already complete by default |
 | `-n, --no-color` | Disable ANSI colour |
 | `-q, --quiet` | Quiet |
 | `-v, --verbose` | Verbose |
@@ -367,7 +369,7 @@ need root keep an explicit `sudo` hint and are never executed by `mi`.
   "level": "normal",
   "sections": ["system", "cpu", "problem"],
   "system": {
-    "hostname": "h***",
+    "hostname": "workstation",
     "name": "Example Linux",
     "kernel": "6.x",
     "firmware": {"kind": "UEFI", "vendor": "Example"},
@@ -392,7 +394,7 @@ need root keep an explicit `sudo` hint and are never executed by `mi`.
 ```
 
 See [docs/api.md](docs/api.md) for all fields. JSON is never truncated by table rendering;
-`--limit` controls the inventory cap (default 500).
+`--limit` controls the inventory/process cap (default 100000, i.e. complete).
 
 ## HTTP API and dashboard
 
@@ -432,18 +434,20 @@ Default policy (`standard`):
 
 | Value | Default | `--strict` | `--reveal` |
 | --- | --- | --- | --- |
-| Serial numbers, UUIDs | hidden | hidden | shown |
-| MAC address | OUI kept, tail hidden | hidden | shown |
-| Hostname | first character only | hidden | shown |
-| IP address | shown | hidden | shown |
-| Home-directory path | user name hidden | hidden | shown |
-| Windows PnP instance path | truncated | truncated | shown |
-| Process owner | masked | masked | shown |
-| Process command | executable only | masked | full arguments |
-| Window title | shown (user/host/path masked) | masked | shown |
+| Serial numbers, UUIDs | complete | hidden | complete |
+| MAC address | complete | hidden | complete |
+| Hostname | complete | hidden | complete |
+| IP address | complete | hidden | complete |
+| Home-directory path | complete | user name hidden | complete |
+| Windows PnP instance path | complete | truncated | complete |
+| Process owner | complete user name | masked | complete |
+| Process command | full arguments | masked | complete |
+| Window title | complete | masked | complete |
 
-- Process owner names and command arguments are masked by default; standard mode shows window titles (needed to select targets) and `--strict` masks them.
-- E-mail addresses, Wi-Fi SSIDs, domains, browser data, clipboard, keystrokes and process environment blocks are not collected.
+- **Complete by default**: local system, hardware, network, process and window values are not masked. This is the default "full control" behaviour.
+- `--strict` is the explicit masking switch before sharing a report; `--reveal` remains for compatibility.
+- E-mail addresses, Wi-Fi SSIDs, domains, browser history, clipboard, keystrokes and process environment blocks are not collected.
+- Complete data stays local; a non-loopback `serve` bind requires a token and should sit behind a TLS reverse proxy.
 - The program makes no outbound network requests and sends no telemetry.
 - Only fixed, read-only local helpers are used: `df` and `ip` on
   Linux/Android/OpenHarmony (`ip` supplies IPv4 address ownership and falls back to
@@ -535,8 +539,8 @@ Windows/Android/OpenHarmony targets. Test fixtures contain no real host or user 
   call privileged interfaces by default.
 - NVIDIA VRAM, temperature and utilisation are often unavailable through `/sys` and are left
   empty; no external command is invoked to guess them.
-- App inspection reads process owner names and window titles, but masks owners/command
-  arguments by default; standard mode shows window titles while `--strict` redacts them.
+- App inspection shows complete process owner names, commands and window titles by default;
+  `--strict` masks them explicitly.
 - Window enumeration needs Hyprland's `hyprctl` or X11 `wmctrl`; without either only processes
   are shown.
 - Sub-item filters are field-level for text/CSV/Markdown/HTML. JSON keeps its stable field set,

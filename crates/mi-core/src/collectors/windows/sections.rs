@@ -896,11 +896,7 @@ pub fn app(ctx: &Context, report: &mut Report) {
         ));
     }
 
-    let limit = if ctx.device_limit >= 500 {
-        20
-    } else {
-        ctx.device_limit.clamp(1, 200)
-    };
+    let limit = ctx.device_limit;
     rows.sort_by(|left, right| {
         right
             .0
@@ -928,22 +924,10 @@ pub fn app(ctx: &Context, report: &mut Report) {
 }
 
 fn command_text(ctx: &Context, name: &str, path: Option<&str>) -> String {
-    if ctx.privacy.reveal {
-        return ctx.privacy.path(path.unwrap_or(name));
-    }
-    if ctx.privacy.mode == crate::privacy::PrivacyMode::Strict {
+    if ctx.privacy.mode == crate::privacy::PrivacyMode::Strict && !ctx.privacy.reveal {
         return "<redacted>".to_string();
     }
-    match path {
-        Some(path) => {
-            let base = std::path::Path::new(path)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or(path);
-            format!("{base} …")
-        }
-        None => format!("{name} …"),
-    }
+    ctx.privacy.path(path.unwrap_or(name))
 }
 
 fn field_string(object: Option<&Value>, key: &str) -> Option<String> {

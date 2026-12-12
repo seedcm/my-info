@@ -1,6 +1,6 @@
 [package]
 name = "my-info"
-description = "Cross-platform system and hardware inventory CLI, JSON API and dashboard"
+description = "Cross-platform system and hardware inventory CLI, JSON API and dashboard / 跨平台系统与硬件信息 CLI、JSON API 与仪表盘"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,4 +1,5 @@
 //! Section sub-items (子项) used for focused output.
+//! 中文：每个信息域的子项注册表，提供中英名称、字段/表格/列/行选择器。
 //!
 //! Each item describes which rendered fields, tables, columns or rows belong
 //! to it.  The renderer applies the selection after a full section has been

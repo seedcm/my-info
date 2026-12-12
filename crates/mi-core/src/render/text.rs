@@ -104,7 +104,7 @@ fn render_section(
 fn render_table(
     output: &mut String,
     table: &TableView,
-    options: &RenderOptions,
+    _options: &RenderOptions,
     plain: bool,
     color: bool,
 ) {
@@ -117,21 +117,15 @@ fn render_table(
         output.push('\n');
     }
 
-    let columns = table.columns.len().max(1);
-    let available = options
-        .width
-        .saturating_sub(2 * columns.saturating_sub(1))
-        .max(20);
-    let cap = (available / columns).clamp(6, 40);
     let mut widths: Vec<usize> = table
         .columns
         .iter()
-        .map(|column| display_width(column).min(cap))
+        .map(|column| display_width(&util::sanitize_line(column)))
         .collect();
     for row in &table.rows {
-        for (index, cell) in row.iter().enumerate() {
+        for (index, value) in row.iter().enumerate() {
             if index < widths.len() {
-                widths[index] = widths[index].max(display_width(cell).min(cap));
+                widths[index] = widths[index].max(display_width(&util::sanitize_line(value)));
             }
         }
     }
@@ -140,7 +134,7 @@ fn render_table(
         .columns
         .iter()
         .enumerate()
-        .map(|(index, column)| pad(cell(column, widths[index]), widths[index]))
+        .map(|(index, column)| pad(cell(column), widths[index]))
         .collect();
     output.push_str(&paint(color, BOLD, &header.join("  ")));
     output.push('\n');
@@ -154,7 +148,7 @@ fn render_table(
         let cells: Vec<String> = (0..table.columns.len())
             .map(|index| {
                 let value = row.get(index).map(String::as_str).unwrap_or("");
-                let value = pad(cell(value, widths[index]), widths[index]);
+                let value = pad(cell(value), widths[index]);
                 if color {
                     colorize_cell(value, row.get(index).map(String::as_str).unwrap_or(""))
                 } else {
@@ -167,8 +161,8 @@ fn render_table(
     }
 }
 
-fn cell(value: &str, width: usize) -> String {
-    util::truncate_chars(&util::sanitize_line(value), width)
+fn cell(value: &str) -> String {
+    util::sanitize_line(value)
 }
 
 fn pad(value: String, width: usize) -> String {

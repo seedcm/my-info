@@ -1,3 +1,5 @@
+//! 中文：只读 HTTP/1.1 JSON API 与仪表盘服务。
+//!
 //! A small, read-only HTTP/1.1 server for the JSON API and dashboard.
 //!
 //! Design constraints:

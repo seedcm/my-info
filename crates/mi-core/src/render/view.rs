@@ -232,14 +232,11 @@ fn translate_section(section: &mut SectionView, language: Language) {
     }
 }
 
-fn row_limit(reported: &str, requested: Level) -> usize {
-    let level = Level::from_name(reported).unwrap_or(requested);
-    match level {
-        Level::Brief => 3,
-        Level::Normal => 200,
-        Level::Detail => 1_000,
-        Level::All => usize::MAX,
-    }
+fn row_limit(_reported: &str, _requested: Level) -> usize {
+    // Completeness is the default. Row caps hid mounts, devices and findings
+    // behind "..." or "Showing N of M"; callers that need a cap can still use
+    // --limit for the underlying inventory.
+    usize::MAX
 }
 
 fn build_section(
@@ -663,10 +660,7 @@ fn build_disks(report: &Report, section: &mut SectionView, limit: usize) {
             ],
             rows,
         };
-        // The default summary is deliberately short, but showing only the
-        // first three mounts hides useful filesystems such as /boot or /DATA.
-        let mount_limit = if limit == 3 { 8 } else { limit };
-        truncate_table(&mut table, section, mount_limit);
+        truncate_table(&mut table, section, limit);
         section.tables.push(table);
     }
 }

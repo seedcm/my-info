@@ -148,10 +148,21 @@ fn summary_is_valid_json() {
             .is_some_and(|text| text.ends_with('Z'))
     );
     assert!(value["platform"]["family"].is_string());
-    assert_eq!(value["level"], "brief");
+    assert_eq!(value["level"], "normal");
     let sections = value["sections"].as_array().unwrap();
     assert!(sections.iter().any(|section| section == "system"));
     assert!(sections.iter().any(|section| section == "problem"));
+    assert!(sections.iter().any(|section| section == "device"));
+    assert!(sections.iter().any(|section| section == "app"));
+    assert_eq!(sections.len(), 14);
+}
+
+#[test]
+fn explicit_summary_is_curated() {
+    let value = run_json(&["summary", "-j", "--no-config"]);
+    assert_eq!(value["level"], "brief");
+    let sections = value["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 9);
     assert!(!sections.iter().any(|section| section == "device"));
 }
 

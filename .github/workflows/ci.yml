@@ -1,3 +1,4 @@
+# 中文说明：在 Ubuntu/Windows 运行测试，并检查格式、Clippy、跨平台目标与隐私。
 name: CI
 
 on:

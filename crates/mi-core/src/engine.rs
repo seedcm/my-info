@@ -1,3 +1,5 @@
+//! 中文：报告编排、行级子项过滤与排序。
+//!
 //! Report orchestration.
 
 use std::path::PathBuf;
@@ -35,7 +37,7 @@ impl Default for Request {
             level: Level::Normal,
             privacy: Privacy::standard(),
             cpu_sample_ms: 120,
-            device_limit: 500,
+            device_limit: 100_000,
             targets: Targets::default(),
             items: Vec::new(),
             root: None,

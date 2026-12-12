@@ -1,5 +1,5 @@
 [Unit]
-Description=my-info local API and dashboard
+Description=my-info local API and dashboard / my-info 本地 API 与仪表盘
 Documentation=https://github.com/seedcm/my-info
 After=network.target
 
@@ -23,6 +23,7 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 Environment=RUST_BACKTRACE=0
 # Optional: put MI_API_TOKEN=... in this file for a token-protected service.
+# 可选：在此文件写入 MI_API_TOKEN=... 以启用 token 保护。
 EnvironmentFile=-%h/.config/my-info/service.env
 
 [Install]
