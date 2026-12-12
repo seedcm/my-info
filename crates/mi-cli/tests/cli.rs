@@ -138,8 +138,8 @@ fn device_pci_item_filters_json_rows() {
 }
 
 #[test]
-fn summary_is_valid_json() {
-    let value = run_json(&["-j", "--no-config"]);
+fn full_report_is_valid_json() {
+    let value = run_json(&["all", "-j", "--no-config"]);
     assert_eq!(value["schema"], "mi.report/v1");
     assert_eq!(value["schema_version"], 1);
     assert!(
@@ -155,6 +155,42 @@ fn summary_is_valid_json() {
     assert!(sections.iter().any(|section| section == "device"));
     assert!(sections.iter().any(|section| section == "app"));
     assert_eq!(sections.len(), 14);
+}
+
+#[test]
+fn default_index_lists_numbered_groups() {
+    let output = run(&["--no-config"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    for code in ["01", "0101", "02", "08", "16", "17", "20"] {
+        assert!(text.contains(code), "missing {code} in index");
+    }
+    assert!(text.contains("系统 / System"));
+    assert!(text.contains("主机名 / Hostname"));
+}
+
+#[test]
+fn default_index_is_available_as_json() {
+    let value = run_json(&["-j", "--no-config"]);
+    assert_eq!(value["schema"], "mi.menu/v1");
+    assert!(
+        value["nodes"]
+            .as_array()
+            .is_some_and(|nodes| nodes.iter().any(|node| node["code"] == "0101"))
+    );
+}
+
+#[test]
+fn menu_codes_select_immediate_data() {
+    let system = run_json(&["01", "-j", "--no-config"]);
+    assert_eq!(system["sections"], serde_json::json!(["system"]));
+    assert!(system["system"]["hostname"].is_string());
+
+    let hostname = run(&["0101", "-n", "--no-config"]);
+    assert!(hostname.status.success());
+    let text = String::from_utf8_lossy(&hostname.stdout);
+    assert!(text.contains("主机名") || text.contains("Hostname"));
+    assert!(!text.contains("操作系统"));
 }
 
 #[test]

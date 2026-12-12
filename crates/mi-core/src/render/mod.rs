@@ -87,6 +87,8 @@ pub struct RenderOptions {
     pub items: Vec<String>,
     pub language: Language,
     pub lock: bool,
+    /// Numbered menu focus, when invoked as `mi 0101` / `mi hostname`.
+    pub menu: Option<&'static crate::menu::MenuNode>,
 }
 
 impl Default for RenderOptions {
@@ -101,6 +103,7 @@ impl Default for RenderOptions {
             items: Vec::new(),
             language: Language::Auto,
             lock: false,
+            menu: None,
         }
     }
 }

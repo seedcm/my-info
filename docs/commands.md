@@ -6,9 +6,11 @@
 
 ```text
 mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
+mi <CODE|NAME> [options]        # 01 / 0101 / hostname / windows
 ```
 
-- `COMMAND`：命令全拼或缩写，例如 `system` / `sys`、`device` / `dev`；省略时为 `all`（完整报告）；`mi summary` 为简短概览。
+- `COMMAND`：命令全拼或缩写，例如 `system` / `sys`、`device` / `dev`；省略时显示编号菜单。
+- `CODE`/`NAME`：`01`–`20`、四位子编号（如 `0101`）或英文/中文名称（如 `hostname`、`windows`）；直接显示对应即时信息。
 - `MAIN`：1 个或多个大写信息域字母，如 `SCM`、`A`；覆盖命令默认信息域。
 - `items`：子项名称，如 `mi cpu usage`、`mi app window`；重名时用 `cpu.usage`，
   也可用 `--item` 显式指定。中文别名有效，如 `mi cpu 使用率`。
@@ -22,7 +24,8 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 
 | 命令 | 缩写 | 作用 |
 | --- | --- | --- |
-| `summary` | `sum`, `overview` | 简短概览（显式；裸 `mi` 默认完整报告） |
+| `index` | `menu`, `tree` | 编号菜单（裸 `mi` 默认） |
+| `summary` | `sum`, `overview` | 简短概览（显式） |
 | `all` | `everything`, `full` | 所有信息域 |
 | `system` | `sys`, `os` | 操作系统、固件、主板、机箱、时区 |
 | `cpu` | `proc` | 处理器型号、拓扑、频率、缓存、特性 |
@@ -35,12 +38,12 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 | `battery` | `bat` | 交流电源、电池、健康度 |
 | `device` | `dev`, `hw` | PCI/USB/平台/ACPI 设备（含未绑定） |
 | `driver` | `drv` | 已加载模块与已绑定驱动 |
-| `app` | `process`, `ps`, `task` | 进程、窗口、应用实时信息 |
+| `app` | `apps`, `ps`, `task` | 进程、窗口、应用实时信息 |
 | `problem` | `prob`, `prb`, `issue` | 无驱动、未知、故障、过热等问题 |
 | `health` | `hlt`, `check` | 健康汇总与检查项 |
 | `explain` | `why`, `inspect`, `diagnose` | 解释问题代码/子项并给出排查命令 |
 | `serve` | `srv` | JSON API 与仪表盘服务 |
-| `ui` | `win`, `window` | 打开一个或多个仪表盘窗口 |
+| `ui` | `gui`, `win` | 打开一个或多个仪表盘窗口 |
 | `watch` | `mon` | 终端周期刷新 |
 | `export` | `exp` | 导出报告文件 |
 | `caps` | `features` | 当前平台能力和信息域 |
@@ -49,6 +52,45 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 | `help` | `h`, `?` | 帮助 |
 | `selftest` | `test` | 内部自检 |
 | `license` | `lic` | MIT 许可证 |
+
+### 编号菜单与英文参数
+
+```bash
+mi            # 显示 01-20 编号菜单
+mi 01         # 系统即时信息
+mi 0101       # 主机名
+mi hostname   # 同上（英文参数）
+mi windows    # 17 窗口
+mi 1602       # 进程 CPU
+mi 20         # 全部信息（等同 mi all）
+mi all -j     # 完整 JSON（裸 mi -j 是菜单 JSON）
+```
+
+| 编号 | 中文 | English |
+| --- | --- | --- |
+| 01 | 系统 | System |
+| 02 | 处理器 | Processor |
+| 03 | 逻辑处理器 | Logical processors |
+| 04 | 内存 | Memory |
+| 05 | NUMA 节点 | NUMA nodes |
+| 06 | 显卡 | GPU |
+| 07 | 磁盘 | Disk |
+| 08 | 挂载点 | Mount points |
+| 09 | 网络 | Network |
+| 10 | 无线 | Wireless |
+| 11 | 显示 | Display |
+| 12 | 传感器 | Sensors |
+| 13 | 电池 | Battery |
+| 14 | 设备 | Devices |
+| 15 | 驱动 | Drivers |
+| 16 | 应用与进程 | Applications and processes |
+| 17 | 窗口 | Windows |
+| 18 | 问题 | Problems |
+| 19 | 健康 | Health |
+| 20 | 全部 | All |
+
+子编号为四位（如 `0101`）；英文/中文名称唯一时可直接使用，重名时用编号（例如
+`model` 对应 `0201` 和 `1101`，需写 `mi 0201` 或 `mi 1101`）。
 
 ### 信息域字母
 
@@ -146,7 +188,7 @@ mi app --window YouTube --item app.window -lock1
 ### 示例
 
 ```bash
-mi
+mi              # 编号菜单 / numbered menu
 mi summary
 mi all
 mi cpu usage --lang both
@@ -164,6 +206,7 @@ mi export -o report.json
 
 ```text
 mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
+mi <CODE|NAME> [options]        # 01 / 0101 / hostname / windows
 ```
 
 The parser follows this order:
@@ -186,7 +229,8 @@ The parser follows this order:
 
 If no command is given:
 
-- with no MAIN: the command is `all` and detail defaults to `normal` (complete report);
+- with no code/name: the command is `index` and prints the numbered menu;
+- with a code/name: the command is `index` and prints that node's data;
 - with MAIN: the command is `all` and only the selected domains are collected;
 - `mi summary` is the explicit brief overview; `d`/`a`/`--level` overrides detail.
 
@@ -198,6 +242,7 @@ precedence over MAIN.
 
 | Command | Aliases | Default sections |
 | --- | --- | --- |
+| `index` | `menu`, `tree` | none; numbered menu (bare `mi`) |
 | `summary` | `sum`, `overview` | curated overview set, brief |
 | `all` | `everything`, `full` | all |
 | `system` | `sys`, `os` | system |
@@ -213,10 +258,10 @@ precedence over MAIN.
 | `driver` | `drv` | driver |
 | `problem` | `prob`, `prb`, `issue` | problem |
 | `health` | `hlt`, `check` | health |
-| `app` | `process`, `ps`, `task` | app (processes + windows) |
+| `app` | `apps`, `ps`, `task` | app (processes + windows) |
 | `explain` | `why`, `inspect`, `diagnose` | none |
 | `serve` | `srv` | server, all |
-| `ui` | `win`, `window` | server, all |
+| `ui` | `gui`, `win` | server, all |
 | `watch` | `mon` | all, live |
 | `export` | `exp` | all or selected |
 | `caps` | `features` | none |
@@ -225,6 +270,22 @@ precedence over MAIN.
 | `help` | `h`, `?` | none |
 | `selftest` | `test` | internal |
 | `license` | `lic` | none |
+
+## Numbered menu and English selectors
+
+```bash
+mi            # numbered menu 01-20
+mi 01         # live system data
+mi 0101       # hostname
+mi hostname   # same (English selector)
+mi windows    # 17 windows
+mi 1602       # process CPU
+mi 20         # everything (same as mi all)
+mi all -j     # complete JSON (bare mi -j is menu JSON)
+```
+
+Codes are two digits for groups and four for children. Unique English/Chinese names work
+directly; ambiguous names require a code (for example `model` is `0201` or `1101`).
 
 ## MAIN letters
 
@@ -397,7 +458,7 @@ Environment variables: `MI_CONFIG`, `MI_FORMAT`, `MI_LEVEL`, `MI_COLOR`, `MI_LAN
 ## Examples
 
 ```bash
-mi
+mi              # numbered menu / 编号菜单
 mi summary
 mi system
 mi cpu d

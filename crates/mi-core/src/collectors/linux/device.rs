@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::context::Context;
 use crate::error::Result;
 use crate::model::{DeviceInfo, Report, device_status};
-use crate::sections::{Level, Sections};
+use crate::sections::Sections;
 
 use super::Collector;
 use super::inventory::{self, PciDevice, PlatformDevice, UsbDevice};
@@ -48,14 +48,14 @@ pub fn devices(ctx: &Context) -> Arc<Vec<DeviceInfo>> {
         for usb in inventory::usb_devices(ctx).iter() {
             devices.push(from_usb(ctx, usb));
         }
-        let detailed = ctx.level.at_least(Level::Detail);
+        // Complete inventory at every level: no platform/ACPI filtering.
         for platform in inventory::platform_devices(ctx).iter() {
-            if keep_platform(platform, detailed) {
+            if keep_platform(platform, true) {
                 devices.push(from_platform(platform));
             }
         }
         for acpi in inventory::acpi_devices(ctx).iter() {
-            if keep_platform(acpi, detailed) {
+            if keep_platform(acpi, true) {
                 devices.push(from_platform(acpi));
             }
         }

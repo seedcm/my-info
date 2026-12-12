@@ -13,7 +13,7 @@ All notable changes to this project are documented here.
 - 新增 `scripts/update.sh` 与 `docs/update.md`，覆盖在线 GitHub/Gitee、本地/离线更新、
   安装、卸载和服务重启。
 - 默认完整显示本机主机名、MAC、序列号、UUID、IP、进程命令和窗口标题；`--strict` 才遮蔽。
-- 裸 `mi` 默认显示全部 14 个信息域（normal）；`mi summary` 保留简短概览。
+- 裸 `mi` 显示 01–20 编号菜单；`mi 01`、`mi 0101`、`mi hostname` 等直接显示对应即时信息；`mi all` 保留完整报告，`mi summary` 保留简短概览。
 - 文本表格取消列截断和行数限制；挂载点、详情、摘要、设备、驱动、进程均完整显示。
 - SECURITY、命令/API/架构/平台/隐私文档、安装脚本、测试脚本和 systemd 示例补充中文说明；仪表盘默认中英双语。
 - 修复多网卡同网段 IPv4 归属、ACPI/平台设备上限、传感器无效极值、无线噪声哨兵、
@@ -25,6 +25,9 @@ All notable changes to this project are documented here.
 
 New capabilities:
 
+- **Numbered menu**: bare `mi` prints a bilingual 01–20 tree; `mi 01`, `mi 0101`,
+  `mi hostname`, `mi windows` and other English/Chinese names print the matching live data.
+  `mi index -j` (or bare `mi -j`) emits the `mi.menu/v1` catalogue.
 - **App inspector** (`W` / `app`): Linux/Windows process metadata, CPU/memory, command lines,
   Hyprland/X11 or Windows windows, target filters (`--pid`, `--process`, `--window`,
   `--application`) and a dashboard panel.

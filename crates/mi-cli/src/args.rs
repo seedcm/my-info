@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 
 use mi_core::render::Format;
-use mi_core::{Language, Level, PrivacyMode, Sections, Targets, items};
+use mi_core::{Language, Level, PrivacyMode, Sections, Targets, items, menu};
 
 use crate::app::{AppError, Result};
 
@@ -48,6 +48,7 @@ impl ColorChoice {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Command {
     #[default]
+    Index,
     Summary,
     All,
     System,
@@ -80,6 +81,7 @@ pub enum Command {
 impl Command {
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
+            "index" | "menu" | "tree" | "catalog" => Self::Index,
             "summary" | "sum" | "overview" => Self::Summary,
             "all" | "everything" | "full" => Self::All,
             "system" | "sys" | "os" => Self::System,
@@ -95,11 +97,10 @@ impl Command {
             "driver" | "drivers" | "drv" => Self::Driver,
             "problem" | "problems" | "prob" | "prb" | "issue" | "issues" => Self::Problem,
             "health" | "hlt" | "check" => Self::Health,
-            "app" | "apps" | "application" | "applications" | "process" | "processes" | "ps"
-            | "task" | "tasks" => Self::App,
+            "app" | "apps" | "application" | "applications" | "ps" | "task" | "tasks" => Self::App,
             "explain" | "why" | "inspect" | "diagnose" => Self::Explain,
             "serve" | "srv" | "server" => Self::Serve,
-            "ui" | "gui" | "window" | "windows" | "win" => Self::Ui,
+            "ui" | "gui" | "win" => Self::Ui,
             "watch" | "mon" => Self::Watch,
             "export" | "exp" => Self::Export,
             "caps" | "cap" | "features" => Self::Caps,
@@ -114,6 +115,7 @@ impl Command {
 
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Index => "index",
             Self::Summary => "summary",
             Self::All => "all",
             Self::System => "system",
@@ -146,6 +148,7 @@ impl Command {
 
     pub const fn default_sections(self) -> Sections {
         match self {
+            Self::Index => Sections::NONE,
             Self::Summary => Sections::SUMMARY,
             Self::All | Self::Serve | Self::Ui | Self::Watch | Self::Export => Sections::ALL,
             Self::System => Sections::SYSTEM,
@@ -202,6 +205,7 @@ impl Command {
 
     pub const fn description(self) -> &'static str {
         match self {
+            Self::Index => "numbered bilingual index (01-20) for quick lookup",
             Self::Summary => "short overview of the most useful sections (explicit)",
             Self::All => "all available information",
             Self::System => "operating system, firmware and board",
@@ -235,7 +239,8 @@ impl Command {
     /// Chinese one-line description used by help.
     pub const fn description_zh(self) -> &'static str {
         match self {
-            Self::Summary => "最常用信息域的简短概览（默认）",
+            Self::Index => "编号与英文参数菜单（裸 mi 默认）",
+            Self::Summary => "最常用信息域的简短概览（显式）",
             Self::All => "全部可用信息",
             Self::System => "操作系统、固件与主板",
             Self::Cpu => "处理器型号、拓扑、频率与使用率",
@@ -270,6 +275,8 @@ impl Command {
 pub struct Args {
     pub command: Command,
     pub explicit_command: bool,
+    /// Canonical numbered menu code when invoked as `mi 0101` / `mi hostname`.
+    pub menu_code: Option<String>,
     pub sections: Sections,
     pub level: Option<Level>,
     pub format: Option<Format>,
@@ -318,8 +325,9 @@ pub struct Args {
 impl Default for Args {
     fn default() -> Self {
         Self {
-            command: Command::Summary,
+            command: Command::Index,
             explicit_command: false,
+            menu_code: None,
             sections: Sections::ALL,
             level: None,
             format: None,
@@ -416,6 +424,35 @@ impl Args {
                     continue;
                 }
             }
+            // Numbered menu: `mi 01`, `mi 0101`, `mi hostname`, `mi windows`.
+            if args.menu_code.is_none() && matches!(command, None | Some(Command::Index)) {
+                if menu::is_code(&token) {
+                    let node = menu::resolve(&token).map_err(|message| {
+                        AppError::usage(format!("{message}; use 'mi' to list codes"))
+                    })?;
+                    args.menu_code = Some(node.code.to_string());
+                    command = Some(Command::Index);
+                    index += 1;
+                    continue;
+                }
+                let matches = menu::matches_name_nodes(&token);
+                if !matches.is_empty() {
+                    if matches.len() > 1 {
+                        return Err(AppError::usage(format!(
+                            "ambiguous menu name '{token}'; use a code: {}",
+                            matches
+                                .iter()
+                                .map(|node| node.code)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )));
+                    }
+                    args.menu_code = Some(matches[0].code.to_string());
+                    command = Some(Command::Index);
+                    index += 1;
+                    continue;
+                }
+            }
             if matches!(command, Some(Command::Help | Command::Explain)) {
                 args.topic = Some(match args.topic.take() {
                     Some(previous) => format!("{previous} {token}"),
@@ -486,15 +523,40 @@ impl Args {
             return Err(AppError::usage(format!("unknown argument '{token}'")));
         }
 
-        // Completeness is the default: a bare `mi` shows every section.
-        // `mi summary` remains the explicit short overview.
-        let command = command.unwrap_or(Command::All);
-        let mut selected_sections = selection.sections.unwrap_or_else(|| {
-            if main_seen {
-                main_sections
-            } else {
-                command.default_sections()
+        // Resolve a numbered/name selection before help/report handling.
+        let mut menu_section = None;
+        if let Some(code) = args.menu_code.as_deref() {
+            let node = menu::resolve(code)
+                .map_err(|message| AppError::usage(format!("{message}; use 'mi' to list codes")))?;
+            args.menu_code = Some(node.code.to_string());
+            menu_section = Some(node.section);
+            args.sections_explicit = true;
+            if !args.items.is_empty() {
+                return Err(AppError::usage(
+                    "menu codes cannot be combined with sub-items; use one code or one item",
+                ));
             }
+            if !args.targets.is_empty() && node.section != Sections::APP {
+                return Err(AppError::usage(
+                    "process/window targets require menu group 16 or 17",
+                ));
+            }
+        }
+        let mut command = command.unwrap_or(Command::Index);
+        if command == Command::Index
+            && args.menu_code.is_none()
+            && (main_seen || selection.sections.is_some())
+        {
+            command = Command::All;
+        }
+        let mut selected_sections = menu_section.unwrap_or_else(|| {
+            selection.sections.unwrap_or_else(|| {
+                if main_seen {
+                    main_sections
+                } else {
+                    command.default_sections()
+                }
+            })
         });
         if !args.targets.is_empty() {
             selected_sections.insert(Sections::APP);
@@ -969,6 +1031,11 @@ fn validate(args: &Args) -> Result<()> {
             "--watch only applies to information commands",
         ));
     }
+    if args.command == Command::Index && args.menu_code.is_none() && args.watch {
+        return Err(AppError::usage(
+            "--watch requires a data command or a menu code such as mi 01",
+        ));
+    }
     if args.command == Command::Export && args.watch {
         return Err(AppError::usage("export cannot be combined with --watch"));
     }
@@ -1019,11 +1086,40 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_complete_report() {
+    fn defaults_to_numbered_index() {
         let args = parse(&[]).unwrap();
-        assert_eq!(args.command, Command::All);
+        assert_eq!(args.command, Command::Index);
+        assert_eq!(args.sections, Sections::NONE);
+        assert_eq!(args.menu_code, None);
+    }
+
+    #[test]
+    fn parses_menu_codes_and_names() {
+        let args = parse(&["01"]).unwrap();
+        assert_eq!(args.command, Command::Index);
+        assert_eq!(args.menu_code.as_deref(), Some("01"));
+        assert_eq!(args.sections, Sections::SYSTEM);
+
+        let args = parse(&["0101"]).unwrap();
+        assert_eq!(args.menu_code.as_deref(), Some("0101"));
+        assert_eq!(args.sections, Sections::SYSTEM);
+
+        let args = parse(&["hostname"]).unwrap();
+        assert_eq!(args.menu_code.as_deref(), Some("0101"));
+        assert_eq!(args.sections, Sections::SYSTEM);
+
+        let args = parse(&["windows"]).unwrap();
+        assert_eq!(args.menu_code.as_deref(), Some("17"));
+        assert_eq!(args.sections, Sections::APP);
+
+        let args = parse(&["20"]).unwrap();
+        assert_eq!(args.menu_code.as_deref(), Some("20"));
         assert_eq!(args.sections, Sections::ALL);
-        assert_eq!(args.level, None);
+    }
+
+    #[test]
+    fn rejects_ambiguous_menu_names() {
+        assert!(parse(&["model"]).is_err());
     }
 
     #[test]

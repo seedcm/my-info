@@ -136,6 +136,28 @@ fn apply_items(section: &mut SectionView, key: &str, options: &RenderOptions) {
                 .find(|item| items::qualified(item) == *qualified && item.section.name() == key)
         })
         .collect();
+    apply_selected(section, &selected);
+}
+
+fn apply_menu(section: &mut SectionView, key: &str, node: &'static crate::menu::MenuNode) {
+    if node.section.name() != key || node.all_section {
+        return;
+    }
+    let spec = items::ItemSpec {
+        section: node.section,
+        key: node.code,
+        zh: node.zh,
+        en: node.en,
+        aliases: &[],
+        fields: node.fields,
+        tables: node.tables,
+        columns: node.columns,
+        rows: node.rows,
+    };
+    apply_selected(section, &[&spec]);
+}
+
+fn apply_selected(section: &mut SectionView, selected: &[&items::ItemSpec]) {
     if selected.is_empty() {
         return;
     }
@@ -268,7 +290,11 @@ fn build_section(
         "health" => build_health(report, &mut section),
         _ => section.messages.push("Unknown section.".to_string()),
     }
-    apply_items(&mut section, key, options);
+    if let Some(node) = options.menu {
+        apply_menu(&mut section, key, node);
+    } else {
+        apply_items(&mut section, key, options);
+    }
     translate_section(&mut section, options.language);
     if options.quiet {
         section.title = String::new();
@@ -668,7 +694,7 @@ fn build_disks(report: &Report, section: &mut SectionView, limit: usize) {
 fn build_network(
     report: &Report,
     section: &mut SectionView,
-    options: &RenderOptions,
+    _options: &RenderOptions,
     limit: usize,
 ) {
     if report.networks.is_empty() {
@@ -677,50 +703,45 @@ fn build_network(
             .push("Network information is not available.".to_string());
         return;
     }
-    let detailed = Level::from_name(&report.level)
-        .unwrap_or(options.level)
-        .at_least(Level::Detail)
-        || options
-            .items
-            .iter()
-            .any(|item| item.starts_with("network."));
     let mut rows = Vec::new();
     for network in &report.networks {
-        let mut row = vec![
+        rows.push(vec![
             network.name.clone(),
             network.state.clone(),
             network.kind.clone(),
             network.ipv4.join(", "),
+            network.ipv6.join(", "),
             network.mac.clone().unwrap_or_else(|| "-".to_string()),
-        ];
-        if detailed {
-            row.extend([
-                network.ipv6.join(", "),
-                network
-                    .speed_mbps
-                    .map(|value| format!("{value} Mbps"))
-                    .unwrap_or_else(|| "-".to_string()),
-                util::format_bytes(network.rx_bytes),
-                util::format_bytes(network.tx_bytes),
-            ]);
-        }
-        rows.push(row);
+            network
+                .speed_mbps
+                .map(|value| format!("{value} Mbps"))
+                .unwrap_or_else(|| "-".to_string()),
+            network.duplex.clone().unwrap_or_else(|| "-".to_string()),
+            network
+                .mtu
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "-".to_string()),
+            network.driver.clone().unwrap_or_else(|| "-".to_string()),
+            network.gateway.join(", "),
+            util::format_bytes(network.rx_bytes),
+            util::format_bytes(network.tx_bytes),
+        ]);
     }
-    let mut columns = vec![
+    let columns = vec![
         "Interface".to_string(),
         "State".to_string(),
         "Type".to_string(),
         "IPv4".to_string(),
+        "IPv6".to_string(),
         "MAC".to_string(),
+        "Speed".to_string(),
+        "Duplex".to_string(),
+        "MTU".to_string(),
+        "Driver".to_string(),
+        "Gateway".to_string(),
+        "RX".to_string(),
+        "TX".to_string(),
     ];
-    if detailed {
-        columns.extend([
-            "IPv6".to_string(),
-            "Speed".to_string(),
-            "RX".to_string(),
-            "TX".to_string(),
-        ]);
-    }
     let mut table = TableView {
         title: None,
         columns,
@@ -920,35 +941,23 @@ fn build_devices(
             .push("No devices were reported.".to_string());
         return;
     }
-    let detailed = Level::from_name(&report.level)
-        .unwrap_or(options.level)
-        .at_least(Level::Detail)
-        || options.items.iter().any(|item| item.starts_with("device."));
-    let mut columns = vec![
+    let columns = vec![
         "Bus".to_string(),
+        "Address".to_string(),
         "Device".to_string(),
         "IDs".to_string(),
         "Driver".to_string(),
+        "Version".to_string(),
         "Status".to_string(),
+        "Error".to_string(),
     ];
-    if detailed {
-        columns = vec![
-            "Bus".to_string(),
-            "Address".to_string(),
-            "Device".to_string(),
-            "IDs".to_string(),
-            "Driver".to_string(),
-            "Version".to_string(),
-            "Status".to_string(),
-            "Error".to_string(),
-        ];
-    }
     let mut rows: Vec<Vec<String>> = report
         .devices
         .iter()
         .map(|device| {
-            let mut row = vec![
+            vec![
                 device.bus.clone(),
+                device.address.clone().unwrap_or_else(|| device.id.clone()),
                 device
                     .name
                     .clone()
@@ -958,30 +967,13 @@ fn build_devices(
                     _ => "-".to_string(),
                 },
                 device.driver.clone().unwrap_or_else(|| "-".to_string()),
+                device
+                    .driver_version
+                    .clone()
+                    .unwrap_or_else(|| "-".to_string()),
                 device.status.clone(),
-            ];
-            if detailed {
-                row = vec![
-                    device.bus.clone(),
-                    device.address.clone().unwrap_or_else(|| device.id.clone()),
-                    device
-                        .name
-                        .clone()
-                        .unwrap_or_else(|| "(unnamed)".to_string()),
-                    match (&device.vendor_id, &device.device_id) {
-                        (Some(vendor), Some(product)) => format!("{vendor}:{product}"),
-                        _ => "-".to_string(),
-                    },
-                    device.driver.clone().unwrap_or_else(|| "-".to_string()),
-                    device
-                        .driver_version
-                        .clone()
-                        .unwrap_or_else(|| "-".to_string()),
-                    device.status.clone(),
-                    device.error.clone().unwrap_or_default(),
-                ];
-            }
-            row
+                device.error.clone().unwrap_or_default(),
+            ]
         })
         .collect();
     if let Some(filter) = &options.filter {

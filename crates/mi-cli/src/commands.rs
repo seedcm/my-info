@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use mi_core::render::{self, Format, RenderOptions};
-use mi_core::{Engine, Language, Level, Privacy, Request, Sections};
+use mi_core::{Engine, Language, Level, Privacy, Request, Sections, menu};
 
 use crate::app::{AppError, Result};
 use crate::args::{Args, ColorChoice, Command};
@@ -58,6 +58,7 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
     }
 
     match args.command {
+        Command::Index => show_index(&args, settings),
         Command::Config => show_config(&args, &loaded),
         Command::Caps => show_caps(&args, settings),
         Command::SelfTest => selftest(),
@@ -83,6 +84,77 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
         | Command::Health
         | Command::App => show_report(&args, settings),
         Command::Version | Command::Help | Command::License => Ok(0),
+    }
+}
+
+fn show_index(args: &Args, settings: &Settings) -> Result<u8> {
+    if args.menu_code.is_some() {
+        return show_report(args, settings);
+    }
+    let format = resolve_format(args, settings)?;
+    let text = if format == Format::Json {
+        menu_json(args.compact)?
+    } else {
+        menu_text(args.quiet)
+    };
+    if let Some(path) = &args.output {
+        write_file(path, &text, args.quiet)?;
+    } else {
+        write_stdout(&text)?;
+    }
+    Ok(0)
+}
+
+fn menu_text(quiet: bool) -> String {
+    let mut output = String::new();
+    if !quiet {
+        output.push_str(&format!(
+            "my-info {}\n编号与英文参数 / numbered and English selectors\n\n",
+            env!("CARGO_PKG_VERSION")
+        ));
+        output.push_str(
+            "用法 / Usage:\n  mi <编号|英文> [选项]      例：mi 01   mi system   mi 0101   mi hostname\n  mi 20 / mi all            全部信息 / complete report\n  mi summary                简短概览 / short overview\n  mi --help                 完整帮助 / full help\n\n",
+        );
+    }
+    for node in menu::NODES {
+        if node.level == 1 {
+            output.push_str(&format!("{:<2}  {} / {}\n", node.code, node.zh, node.en));
+        } else {
+            output.push_str(&format!(
+                "    {:<4}  {} / {}\n",
+                node.code, node.zh, node.en
+            ));
+        }
+    }
+    output
+}
+
+fn menu_json(compact: bool) -> Result<String> {
+    let nodes: Vec<serde_json::Value> = menu::NODES
+        .iter()
+        .map(|node| {
+            serde_json::json!({
+                "code": node.code,
+                "level": node.level,
+                "section": node.section.name(),
+                "zh": node.zh,
+                "en": node.en,
+                "fields": node.fields,
+                "tables": node.tables,
+                "columns": node.columns,
+                "rows": node.rows,
+            })
+        })
+        .collect();
+    let value = serde_json::json!({
+        "schema": "mi.menu/v1",
+        "version": env!("CARGO_PKG_VERSION"),
+        "nodes": nodes,
+    });
+    if compact {
+        Ok(serde_json::to_string(&value)?)
+    } else {
+        Ok(serde_json::to_string_pretty(&value)?)
     }
 }
 
@@ -422,6 +494,7 @@ fn render_options(args: &Args, settings: &Settings, format: Format) -> RenderOpt
         items: args.items.clone(),
         language: settings.language,
         lock: args.lock,
+        menu: args.menu_code.as_deref().and_then(menu::find_code),
     }
 }
 

@@ -6,6 +6,7 @@
 
 use mi_core::diagnostics;
 use mi_core::items;
+use mi_core::menu;
 use mi_core::{Engine, Level, Privacy, Request, Sections};
 
 use crate::app::{AppError, Result};
@@ -53,6 +54,9 @@ pub fn context(args: &Args) -> Result<String> {
     if args.command == Command::Explain {
         return explain(args.topic.as_deref().unwrap_or(""));
     }
+    if let Some(code) = args.menu_code.as_deref() {
+        return menu::resolve(code).map(menu_help).map_err(AppError::usage);
+    }
     if !args.explicit_command
         && args.items.is_empty()
         && args.targets.is_empty()
@@ -83,6 +87,9 @@ Examples / 示例:\n  mi explain pci.no_driver\n  mi explain cpu.usage\n  mi exp
     }
     if let Ok(item) = items::resolve(topic, Sections::ALL) {
         return Ok(item_explanation(item));
+    }
+    if let Ok(node) = menu::resolve(topic) {
+        return Ok(menu_help(node));
     }
     if topic.contains('.') {
         return Ok(problem_explanation(
@@ -180,6 +187,14 @@ fn combination(args: &Args) -> String {
         args.command.name(),
         args.command.description_zh()
     ));
+    if let Some(code) = args.menu_code.as_deref() {
+        if let Ok(node) = menu::resolve(code) {
+            output.push_str(&format!(
+                "  menu / 编号: {}  {} / {}\n",
+                node.code, node.zh, node.en
+            ));
+        }
+    }
     output.push_str(&format!(
         "  sections / 信息域: {}{}\n",
         args.sections.letters(),
@@ -251,9 +266,66 @@ fn combination(args: &Args) -> String {
     output
 }
 
+fn menu_help(node: &'static menu::MenuNode) -> String {
+    let mut output = String::new();
+    output.push_str(&format!(
+        "Menu / 编号: {}  {} / {}\nSection / 信息域: {} ({})\n",
+        node.code,
+        node.zh,
+        node.en,
+        node.section.name(),
+        node.section.letters()
+    ));
+    if node.all_section {
+        output.push_str("Shows the complete section. / 显示该信息域的完整内容。\n");
+    } else {
+        if !node.fields.is_empty() {
+            output.push_str(&format!("Fields / 字段: {}\n", node.fields.join(", ")));
+        }
+        if !node.tables.is_empty() {
+            let tables: Vec<&str> = node
+                .tables
+                .iter()
+                .map(|table| {
+                    if table.is_empty() {
+                        "main table"
+                    } else {
+                        table
+                    }
+                })
+                .collect();
+            output.push_str(&format!("Tables / 表格: {}\n", tables.join(", ")));
+        }
+        if !node.columns.is_empty() {
+            output.push_str(&format!("Columns / 列: {}\n", node.columns.join(", ")));
+        }
+        if !node.rows.is_empty() {
+            for (column, value) in node.rows {
+                output.push_str(&format!("Filter / 过滤: {column}={value}\n"));
+            }
+        }
+    }
+    output.push_str(&format!(
+        "\nExamples / 示例:\n  mi {}\n  mi {} -j\n",
+        node.code, node.code
+    ));
+    if node.section == Sections::APP {
+        output.push_str(&format!("  mi {} --process firefox -lock2\n", node.code));
+    }
+    output.push_str("\nBare mi prints the full numbered index.\n裸 mi 显示完整编号菜单。\n");
+    output
+}
+
 fn command_help(command: Command) -> String {
     let mut output = String::new();
     match command {
+        Command::Index => {
+            return "Usage: mi [CODE|NAME] [options]\n用法：mi [编号|英文] [选项]\n\n\
+Bare mi prints the numbered bilingual index. mi 01 / mi system shows system data; mi 0101 / mi hostname shows one field.\n\
+裸 mi 显示编号菜单；mi 01 / mi system 显示系统数据；mi 0101 / mi hostname 显示单个字段。\n\n\
+Examples / 示例:\n  mi\n  mi 01\n  mi 0101\n  mi hostname\n  mi windows\n  mi 20\n  mi all -j\n"
+                .to_string();
+        }
         Command::Help => {
             return "Usage: mi help [COMMAND] [ITEM]\n用法：mi help [命令] [子项]\n\n\
 Show general or command-specific help. Append --help or ? to a composed command to see the resolved combination.\n\
@@ -335,7 +407,7 @@ Examples / 示例:\n  mi explain pci.no_driver\n  mi explain cpu.usage\n  mi exp
             "  mi problem\n  mi problem warning\n  mi problem -d\n  mi explain pci.no_driver\n",
         ),
         Command::All => output.push_str("  mi all\n  mi all A -j\n  mi all cpu.usage\n  mi all problem warning\n"),
-        Command::Summary => output.push_str("  mi\n  mi -j\n  mi cpu usage\n"),
+        Command::Summary => output.push_str("  mi summary\n  mi summary -j\n  mi summary -d\n"),
         _ => output.push_str(&format!(
             "  mi {}\n  mi {} -j\n  mi {} --help\n",
             command.name(),
@@ -357,11 +429,14 @@ fn general() -> String {
     ));
     output.push_str("Usage / 用法:\n");
     output.push_str("  mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]\n");
+    output
+        .push_str("  mi <CODE|NAME>                   编号/英文菜单 / numbered or English menu\n");
     output.push_str("  mi COMMAND ... --help | ?        resolved combination help / 组合帮助\n");
     output.push_str("  mi explain <problem-code|item>  diagnostics / 诊断\n\n");
 
     output.push_str("Commands / 命令:\n");
     for (names, command) in [
+        ("index, menu, tree", Command::Index),
         ("summary, sum", Command::Summary),
         ("all, everything", Command::All),
         ("system, sys, os", Command::System),
@@ -375,12 +450,12 @@ fn general() -> String {
         ("battery, bat", Command::Battery),
         ("device, dev, hw", Command::Device),
         ("driver, drv", Command::Driver),
-        ("app, process, ps", Command::App),
+        ("app, apps, ps", Command::App),
         ("problem, prob, issue", Command::Problem),
         ("health, hlt", Command::Health),
         ("explain, why, inspect", Command::Explain),
         ("serve, srv", Command::Serve),
-        ("ui, win", Command::Ui),
+        ("ui, gui, win", Command::Ui),
         ("watch, mon", Command::Watch),
         ("export, exp", Command::Export),
         ("caps, features", Command::Caps),

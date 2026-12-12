@@ -29,7 +29,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "Checking report JSON ... / 正在检查报告 JSON..."
-"$BIN" -j --no-config > "$TMP/report.json"
+"$BIN" all -j --no-config > "$TMP/report.json"
 python3 -m json.tool < "$TMP/report.json" >/dev/null
 python3 - "$TMP/report.json" <<'PY'
 import json, sys

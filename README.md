@@ -21,6 +21,7 @@ mi ABCDEFG... abcdefg... -abcdefg...
 
 ## 特性
 
+- **编号菜单**：裸 `mi` 显示 01–20 中英菜单；`mi 01`、`mi 0101`、`mi hostname`、`mi windows` 直接显示对应即时信息。
 - **命令 + 参数**：`mi system`、`mi cpu dj`、`mi all A -j`、`mi device a --filter usb` 等写法同时支持。
 - **信息完整**：从操作系统和固件到未绑定驱动的 PCI/USB 接口；能指出无驱动、未知 ID、被禁用、PCIe 降速、温度偏高、磁盘将满和电池老化等问题。
 - **多格式输出**：彩色终端表格、纯文本、JSON、CSV、Markdown、自包含 HTML。
@@ -153,9 +154,13 @@ cargo build --release --locked --package my-info
 ### 第一次运行
 
 ```bash
-mi                 # 完整报告（全部信息域）
+mi                 # 编号菜单（01-20）
+mi 01              # 系统即时信息
+mi 0101            # 主机名
+mi hostname        # 主机名（英文参数）
+mi system          # 系统完整信息
 mi summary         # 简短总览
-mi all             # 完整信息（终端）
+mi 20              # 完整信息（等同 mi all）
 mi cpu j           # CPU，JSON
 mi problem         # 只列问题
 mi app             # 进程与窗口实时概览
@@ -169,9 +174,11 @@ mi export -o report.json
 
 ```text
 mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
+mi <CODE|NAME> [options]        # 01 / 0101 / hostname / windows
 ```
 
-- `COMMAND`：命令全拼或缩写，例如 `system` / `sys`、`device` / `dev`。省略时等同 `summary`。
+- `COMMAND`：命令全拼或缩写，例如 `system` / `sys`、`device` / `dev`；省略时显示编号菜单。
+- `CODE`/`NAME`：`01`–`20` 或英文/中文名称，例如 `mi 01`、`mi 0101`、`mi hostname`、`mi windows`；编号显示对应即时信息。
 - `MAIN`：一个或多个大写字母组，选择要显示的信息域，例如 `SCM`、`A`。大写字母组会覆盖命令默认的信息域。
 - `items`：命令后的子项名称，例如 `mi cpu usage`、`mi display fps`、`mi app window`；可用 `--item` 指定限定形式（如 `cpu.usage`）。
 - `secondary`：一个或多个小写字母组，控制格式、详细程度和行为，例如 `jd`、`bn`。
@@ -182,7 +189,8 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 
 | 命令 | 缩写 | 作用 |
 | --- | --- | --- |
-| `summary` | `sum`, `overview` | 简短总览（显式；裸 `mi` 默认完整报告） |
+| `index` | `menu`, `tree` | 编号菜单（裸 `mi` 默认） |
+| `summary` | `sum`, `overview` | 简短总览（显式） |
 | `all` | `everything`, `full` | 所有信息域 |
 | `system` | `sys`, `os` | 操作系统、固件、主板、机箱 |
 | `cpu` | `proc` | 处理器型号、拓扑、频率、缓存 |
@@ -197,10 +205,10 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 | `driver` | `drv` | 内核模块和已绑定驱动 |
 | `problem` | `prob`, `prb`, `issue` | 无驱动、未知、故障、过热的硬件 |
 | `health` | `hlt`, `check` | 汇总健康状态 |
-| `app` | `process`, `ps`, `task` | 应用、进程、窗口实时检查 |
+| `app` | `apps`, `ps`, `task` | 应用、进程、窗口实时检查 |
 | `explain` | `why`, `inspect`, `diagnose` | 解释问题代码或子项并给出排查命令 |
 | `serve` | `srv` | 启动 JSON API 和仪表盘 |
-| `ui` | `win`, `window` | 打开一个或多个仪表盘窗口 |
+| `ui` | `gui`, `win` | 打开一个或多个仪表盘窗口 |
 | `watch` | `mon` | 终端内定时刷新 |
 | `export` | `exp` | 写入报告文件 |
 | `caps` | `features` | 当前平台能力和信息域 |
@@ -330,7 +338,11 @@ mi sensor temp fan           # 温度和风扇
 ### 示例
 
 ```bash
-mi                          # 完整报告（全部信息域）
+mi                          # 编号菜单（01-20）
+mi 01                       # 系统即时信息
+mi 0101                     # 主机名
+mi hostname                 # 主机名（英文参数）
+mi 20                       # 完整报告（等同 mi all）
 mi summary                  # 简短总览
 mi system                   # 系统与固件
 mi cpu dj                   # CPU 详细 + JSON
@@ -344,6 +356,9 @@ mi serve -p 8787            # API + 仪表盘
 mi ui --panel cpu --panel device
 mi export -o report.json    # 从扩展名推断 JSON
 mi --sections cpu,memory -j # 长选项选择信息域
+mi hostname                 # 0101 主机名
+mi windows                  # 17 窗口
+mi 1602 -lock2              # 进程 CPU，锁定刷新
 ```
 
 ## 问题排查
@@ -364,7 +379,7 @@ mi explain kernel.tainted
 
 ## 输出格式
 
-`mi -j` 输出稳定的 `mi.report/v1` JSON。示例（所有值均为占位示例）：
+`mi all -j` 输出稳定的 `mi.report/v1` JSON；裸 `mi -j` 输出编号菜单的 `mi.menu/v1` JSON。示例（所有值均为占位示例）：
 
 ```json
 {

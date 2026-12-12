@@ -23,6 +23,7 @@ mi ABCDEFG... abcdefg... -abcdefg...
 
 ## Highlights
 
+- **Numbered menu**: bare `mi` prints the bilingual 01–20 tree; `mi 01`, `mi 0101`, `mi hostname` and `mi windows` print that node's live data.
 - **Command + parameters**: `mi system`, `mi cpu dj`, `mi all A -j`, `mi device --filter usb` and long options coexist.
 - **Real inventory**: operating system and firmware through PCI/USB interfaces with no driver bound; reports missing drivers, unknown IDs, disabled devices, reduced PCIe links, hot sensors, full filesystems and degraded batteries.
 - **Five output formats**: coloured text, plain text, JSON, CSV, Markdown and self-contained HTML.
@@ -140,9 +141,13 @@ With Git Bash, `./scripts/update.sh` works as well.
 ### First run
 
 ```bash
-mi                 # complete report (all sections)
+mi                 # numbered menu (01-20)
+mi 01              # live system data
+mi 0101            # hostname
+mi hostname        # hostname (English selector)
+mi system          # complete system section
 mi summary         # short overview
-mi all             # complete report in the terminal
+mi 20              # complete report (same as mi all)
 mi cpu j           # CPU as JSON
 mi problem         # only problems
 mi app             # process/window overview
@@ -156,9 +161,11 @@ mi export -o report.json
 
 ```text
 mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
+mi <CODE|NAME> [options]        # 01 / 0101 / hostname / windows
 ```
 
-- `COMMAND`: a name or abbreviation, such as `system` / `sys` or `device` / `dev`. A bare `mi` defaults to all sections; `mi summary` is the explicit short overview.
+- `COMMAND`: a name or abbreviation, such as `system` / `sys` or `device` / `dev`; a bare `mi` prints the numbered menu.
+- `CODE`/`NAME`: `01`–`20` or an English/Chinese name, such as `mi 01`, `mi 0101`, `mi hostname` or `mi windows`; a code prints that node's live data.
 - `MAIN`: one or more groups of uppercase letters selecting information domains, such as `SCM` or `A`. MAIN overrides the command's default sections.
 - `items`: sub-item names after a command, such as `mi cpu usage`, `mi display fps` or `mi app window`; `--item cpu.usage` is the qualified form.
 - `secondary`: one or more groups of lowercase letters controlling format, detail and behaviour, such as `jd` or `bn`.
@@ -169,7 +176,8 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 
 | Command | Aliases | Purpose |
 | --- | --- | --- |
-| `summary` | `sum`, `overview` | Short overview (explicit; bare `mi` is complete) |
+| `index` | `menu`, `tree` | Numbered menu (bare `mi` default) |
+| `summary` | `sum`, `overview` | Short overview (explicit) |
 | `all` | `everything`, `full` | Every domain |
 | `system` | `sys`, `os` | OS, firmware, board, chassis |
 | `cpu` | `proc` | Processor, topology, frequencies, caches |
@@ -184,10 +192,10 @@ mi [COMMAND] [MAIN...] [items...] [secondary...] [-flags...]
 | `driver` | `drv` | Kernel modules and bound drivers |
 | `problem` | `prob`, `prb`, `issue` | Missing drivers, unknown/faulty/hot hardware |
 | `health` | `hlt`, `check` | Aggregated health |
-| `app` | `process`, `ps`, `task` | Applications, processes and windows |
+| `app` | `apps`, `ps`, `task` | Applications, processes and windows |
 | `explain` | `why`, `inspect`, `diagnose` | Explain a problem code or sub-item |
 | `serve` | `srv` | JSON API and dashboard server |
-| `ui` | `win`, `window` | Open one or more dashboard windows |
+| `ui` | `gui`, `win` | Open one or more dashboard windows |
 | `watch` | `mon` | Refresh in the terminal |
 | `export` | `exp` | Write a report file |
 | `caps` | `features` | Platform capabilities and sections |
@@ -318,7 +326,12 @@ Note: `-b` (dashed) is bind, while the positional `b` is brief; `-p` is port, wh
 ### Examples
 
 ```bash
-mi                          # short overview
+mi                          # numbered menu (01-20)
+mi 01                       # live system data
+mi 0101                     # hostname
+mi hostname                 # hostname (English selector)
+mi 20                       # complete report (same as mi all)
+mi summary                  # short overview
 mi system                   # OS and firmware
 mi cpu dj                   # CPU detail + JSON
 mi all A -j                 # complete JSON
@@ -331,6 +344,8 @@ mi serve -p 8787            # API + dashboard
 mi ui --panel cpu --panel device
 mi export -o report.json    # JSON inferred from extension
 mi --sections cpu,memory -j # select domains with a long option
+mi windows                  # 17 windows
+mi 1602 -lock2              # process CPU, locked refresh
 ```
 
 ## Problem diagnostics
@@ -352,7 +367,7 @@ need root keep an explicit `sudo` hint and are never executed by `mi`.
 
 ## Report formats
 
-`mi -j` emits stable `mi.report/v1` JSON. Example (all values are placeholders):
+`mi all -j` emits stable `mi.report/v1` JSON; bare `mi -j` emits the numbered menu as `mi.menu/v1` JSON. Example (all values are placeholders):
 
 ```json
 {

@@ -18,6 +18,7 @@ crates/mi-core/      数据模型、采集引擎、渲染
   engine.rs          请求编排、行级子项过滤、排序
   sections.rs        信息域位集合与详细级别
   items.rs           中英双子项注册表与聚焦选择
+  menu.rs            01–20 编号/英文菜单树与聚焦映射
   lang.rs            auto/en/zh/both 标签翻译
   diagnostics.rs     问题代码排查指南
   context.rs         单次报告缓存、目标选择与 fixture 根目录
@@ -34,7 +35,7 @@ packaging/systemd/   systemd 用户服务示例
 
 ### 数据流
 
-1. `args.rs` 解析命令、信息域、子项、目标、格式、级别和选项。
+1. `args.rs` 解析命令、编号/英文菜单、信息域、子项、目标、格式、级别和选项；裸 `mi` 默认显示菜单。
 2. `config.rs` 合并 CLI > 环境变量 > 配置文件 > 默认值。
 3. `engine.rs` 创建 `Context`，注册表按平台选择采集器。
 4. 采集器读取 `/proc`/`/sys`、固定 PowerShell/CIM 或回退数据，写入 `Report`。
@@ -87,7 +88,8 @@ my-info/
     src/engine.rs            Request -> Report orchestration
     src/sections.rs          Sections bit set, Level
     src/privacy.rs           redaction policy
-    src/items.rs             bilingual sub-item registry and focus selectors
+    src/items.rs             bilingual sub-item registry
+    src/menu.rs              01-20 numbered/English menu tree and focus selectors
     src/lang.rs              auto/en/zh/both label translation
     src/diagnostics.rs       problem-code inspection guides
     src/context.rs           per-report typed cache, targets and fixture root
@@ -242,7 +244,7 @@ text, CSV, Markdown and HTML consistent and avoids each format re-implementing f
 
 `mi-cli` is intentionally thin:
 
-- `args.rs` parses the specification grammar; conflicts are rejected early.
+- `args.rs` parses the specification grammar, including numbered/English menu selectors; conflicts are rejected early. A bare `mi` defaults to the numbered index.
 - `config.rs` merges defaults, JSON config, environment and CLI flags, then validates.
 - `commands.rs` dispatches, writes files with mode `0600`, runs the watch loop, starts the
   server and implements `caps`/`config`/`selftest`.
