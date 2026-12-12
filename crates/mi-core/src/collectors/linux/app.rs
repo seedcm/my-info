@@ -20,7 +20,6 @@ use super::Collector;
 use super::inventory;
 
 const USER_HZ: f64 = 100.0;
-const WINDOW_LIMIT: usize = 50;
 
 pub struct AppCollector;
 
@@ -70,7 +69,7 @@ impl Collector for AppCollector {
         }
 
         report.processes = processes;
-        report.windows = windows.into_iter().take(WINDOW_LIMIT).collect();
+        report.windows = windows;
         Ok(())
     }
 }
@@ -401,7 +400,6 @@ fn read_windows(ctx: &Context, report: &mut Report) -> Vec<WindowInfo> {
                 return items
                     .iter()
                     .filter_map(|item| parse_hypr_window(ctx, item))
-                    .take(WINDOW_LIMIT)
                     .collect();
             }
         }
@@ -410,7 +408,6 @@ fn read_windows(ctx: &Context, report: &mut Report) -> Vec<WindowInfo> {
         let windows: Vec<WindowInfo> = text
             .lines()
             .filter_map(|line| parse_wmctrl_window(ctx, line))
-            .take(WINDOW_LIMIT)
             .collect();
         if !windows.is_empty() {
             return windows;
